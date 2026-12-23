@@ -1,0 +1,12 @@
+[tools]
+enabled = ["read", "write", "edit", "search", "find", "shell", "list"]
+
+[compaction]
+enabled = true
+automatic = true
+preview_autocompact = true
+trigger_percent = 95
+keep_recent_percent = 30
+
+[prompts]
+compaction = "Test handoff."

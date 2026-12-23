@@ -1,0 +1,24 @@
+[interface]
+show_usage = true
+show_timing = true
+
+# Unredacted project transcripts. Local ! commands are excluded.
+[history]
+enabled = true
+flush_interval_ms = 1000
+
+# Workspace tools. Plan keeps only read, search, find and list.
+[tools]
+enabled = ["read", "write", "edit", "search", "find", "shell", "list"]
+max_result_bytes = 131072
+search_context = 3
+
+# Automatic threshold uses the model window. Retention uses the current conversation.
+[compaction]
+enabled = true
+automatic = true
+trigger_percent = 95
+keep_recent_percent = 20
+preview_autocompact = false
+[prompts]
+compaction = "You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task. Include current progress and key decisions, important context and constraints, what remains to be done, and any critical data or references needed to continue. Be concise, structured, and focused on seamless continuation."

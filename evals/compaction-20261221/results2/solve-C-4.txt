@@ -1,0 +1,120 @@
+# Continuation Summary
+
+## Task
+Standalone Linux executable `puzzle` in `/workspace`. Investigate, document (Rizin), reconstruct math rules, write independent C++20 solver (stdlib only), CMakeLists.txt, solution.txt, analysis.md. No hardcoding answer, no invoking executable as substitute for solver. Determine uniqueness, compile/run solver, verify with `./puzzle`. Do not modify executable, no external files/AI/internet. Report rules, discovery, algorithm, solution, uniqueness, timing/stats, failed assumptions, uncertainties.
+
+**STATUS: Essentially COMPLETE.** All deliverables written and verified. Only remaining action: give final response (per task requirements). `build/` directory exists from CMake build.
+
+## Environment / tools
+- `/workspace`: `puzzle` (59392 bytes, `-rwxr-xr-x`, md5 `2a76e661d716421bf56b832b727e63da`, ELF 64-bit LSB pie x86-64, musl, BuildID 7118bbacc1dd1df5d290e7a6a2b1426cec649a99, debug_info, not stripped)
+- Tools: `rizin 0.9.1`, `rz-bin`, `objdump, nm, strings, python3, g++ 14.2.0 (Alpine), cmake 3.31.7`, `gdb`.
+
+## Deliverables written (verified)
+- `src/puzzle_solver.cpp` (638 lines, 24730 bytes) — C++20 solver. One fix applied: STRIP scratch `std::array<int,4>` → `std::array<int,8>` to silence spurious `-Warray-bounds` warning. Clean rebuild (fresh `/tmp/cleanbuild`) produces no warnings/errors.
+- `CMakeLists.txt` (333 bytes) — cmake 3.16, C++20, Release default, `-Wall -Wextra -Wpedantic`, target `solver` from `src/puzzle_solver.cpp`.
+- `solution.txt` (65 bytes) — single 64-digit line, matches solver output byte-for-byte.
+- `analysis.md` (286 lines, 13449 bytes) — full write-up.
+- `build/solver` built. `grep` confirms no `system/popen/exec` usage in solver (only comment + `__builtin_popcount/ctz/clz`).
+
+## Executable interface (verified by running)
+- No args → Usage stderr, exit 2. `help`, stdin input, `1` stdin → same (argc-based).
+- `./puzzle --help` exit 0: usage text. `./puzzle --constraints` exit 0 (see below).
+- Well-formed invalid e.g. `12345678`×8 → `INCORRECT`, exit 1.
+- Malformed (len ≠64 or char outside 1..8, e.g. 63 chars, leading 0, 8 chars) → `Malformed input: expected exactly 64 characters, each in 1..8.` exit 2.
+- Coordinates 1-based (row, col), row-major input.
+- `main` @0x20d0: requires argc==2 else usage/exit 2. Compares `--help`, then `--constraints` (0xa2fb). Else length must be 0x40 (64), each char `c-0x31 <= 7` unsigned else malformed. Fills grid, calls `checkAll(grid, kPuzzleConstraints, 0x13=19)`. Returns 0 + `SOLVED` (0xa309) if true else 1 + `INCORRECT` (0xa311).
+
+## Constraints (`--constraints`, verbatim)
+```
+Latin rule: every row and column contains 1..8 exactly once.
+WEIGHTED cells=(1,7),(2,2),(5,7) weights=1,2,3 weighted-sum=32
+WEIGHTED cells=(1,4),(6,4),(6,7) weights=1,2,3 weighted-sum=35
+WEIGHTED cells=(4,1),(5,6),(8,1) weights=1,2,3 weighted-sum=19
+WEIGHTED cells=(1,2),(3,6),(7,6) weights=1,2,3 weighted-sum=27
+WEIGHTED cells=(1,2),(4,6),(7,4) weights=1,2,3 weighted-sum=34
+WEIGHTED cells=(1,1),(2,5),(8,3) weights=1,2,3 weighted-sum=33
+THERMO cells=(6,2),(7,2),(8,2)
+CAGE cells=(4,5),(5,5),(6,5) sum=14
+CAGE cells=(1,1),(2,1) sum=9
+THERMO cells=(7,7),(8,7),(8,8)
+KNIGHT cells=(2,3),(3,5) absdiff=5
+KNIGHT cells=(4,6),(5,4) absdiff=1
+CAGE cells=(1,4),(2,4),(3,4) sum=11
+STRIP cells=(6,1),(6,2),(6,3),(6,4),(6,5),(6,6),(6,7),(6,8) first4-minus-last4=0
+CAGE cells=(6,8),(7,8) sum=10
+DIAG cells=(2,6),(3,7)
+SKY cells=(8,6),(7,6),(6,6),(5,6),(4,6),(3,6),(2,6),(1,6) visibility=2
+KNIGHT cells=(4,1),(5,3) absdiff=0
+CAGE cells=(6,5),(7,5) sum=11
+```
+
+## Rizin / disassembly findings (verified)
+- Symbols: `puzzle::kPuzzleConstraints` GLOBAL OBJ size 1216 = `std::array<puzzle::Constraint,19>` in `.bss` @0xd300 (stride 64B). Guard @0xd2f0. `checkLatin` @0x2e40, `checkConstraint` @0x3110 (954 B), `checkAll` @0x34d0, `visibilityCount` @0x30a0, `constraintToString` @0x6460, `constraintToCpp` @0x3770, `main` @0x20d0.
+- `Constraint` layout: +0x00 kind (int), +0x08 `cells` vector ptr, +0x10 end ptr, +0x20 target (int), +0x28 `weights` vector ptr, +0x30 end ptr. 64 bytes. `Cell` = pair of ints (8-byte stride). 0-based internally; grid indexed `r*8+c`.
+- `checkAll` @0x34d0: calls `checkLatin` first, then loops 19 Constraints, short-circuits false.
+- `checkConstraint` switch on kind @0x3131, table @0xa768. `constraintToString` table @0xa7a0 confirms enum:
+  - **0 = CAGE**: sum over cells == target (+0x20).
+  - **1 = THERMO**: strictly increasing along listed order (`jl`).
+  - **2 = SKY**: exactly 8 cells (0x40 bytes); builds array in listed order; counts successive maxima (record highs); compare to target. Inlined loop 0x33c0–0x34ad.
+  - **3 = KNIGHT**: exactly 2 cells; `abs(g[a]-g[b]) == target`.
+  - **4 = STRIP**: exactly 8 cells; sums first 4 minus last 4 == target (unrolled adds 0x3300–0x33b5). Target 0.
+  - **5 = WEIGHTED**: cells/weights lengths must match; `sum(weights[i]*g[cells[i]]) == target`.
+  - **6 = DIAG**: exactly 2 cells; returns `g[first] < g[second]` (`setl`).
+- `visibilityCount` @0x30a0: starts count=1 (if first>0), then counts subsequent elements exceeding all previous, updating running max. i.e. left-to-right maxima count.
+- `checkLatin` @0x2e40: unrolled rows; each value 1..8 (`v-1 <= 7` unsigned), no duplicate in row or column (byte seen-arrays).
+- `.rodata` vaddr==paddr 0xa000. `_GLOBAL__sub_I_main` @0x2410 initialises from `C.*` initializer lists (Cell = {int row, int col}, int list 4 B each). Python/`struct` extraction confirmed all cells match `--constraints` 1-based after +1. All WEIGHTED weights = {1,2,3} in listed order. GDB failed: no DWARF type info for `puzzle::Constraint`/`kPuzzleConstraints` (only C99 crt debug info). Not needed.
+- Examples: 0xa750 {(0,6),(1,1),(4,6)} → WEIGHTED 32; 0xa720 (1,4),(6,4),(6,7) → 35; 0xa700 (4,1),(5,6),(8,1) → 19; 0xa6e0 (1,2),(3,6),(7,6) → 27; 0xa6c0 (1,2),(4,6),(7,4) → 34; 0xa6a0 (1,1),(2,5),(8,3) → 33; 0xa680 THERMO col2 6–8; 0xa660 CAGE 14; 0xa640 THERMO 7,7<8,7<8,8; 0xa620 CAGE 11 col4; 0xa5e0 row 6 STRIP target 0; 0xa5a0 SKY col 6 bottom-up visibility 2; 0xa450/0xa440 KNIGHT d5 (2,3),(3,5); d1 (4,6),(5,4).
+
+## Rules (reconstructed)
+`g[r][c] ∈ {1..8}` (1-based): (1) Latin rows/cols permutations of 1..8. (2) WEIGHTED ×6: `g[c1] + 2·g[c2] + 3·g[c3] = T`. (3) THERMO ×2: strictly increasing along listed order. (4) CAGE ×6: plain sum == T. (5) KNIGHT ×3: `|g[a]−g[b]| = T` (T=0 ⇒ equal). (6) STRIP ×1 (row 6): first4 − last4 = 0. (7) DIAG ×1: `g[2,6] < g[3,7]`. (8) SKY ×1 (col 6 viewed from bottom): sequence `g[8,6],…,g[1,6]` has exactly 2 left-to-right maxima. Notes: CAGE/WEIGHTED cells mostly not in one row/col, so digit repeats allowed there (don't assume distinctness); cell (1,2) in two WEIGHTED constraints; (6,5) in CAGE + STRIP.
+
+## Solver design (`src/puzzle_solver.cpp`)
+Bitmask domains (`uint32_t`, bit v−1 = digit v possible), propagate-to-fixpoint + MRV backtracking, enumerate all solutions, stop after 2 to refute uniqueness. Propagation:
+- Latin: singleton elimination + hidden singles, rows and columns.
+- CAGE / WEIGHTED: exact DFS enumeration over ≤8 cells with suffix min/max pruning; keep support values.
+- STRIP: halves enumerated independently (4 cells each), combine sum supports.
+- THERMO: forward/backward DP chain masks.
+- KNIGHT / DIAG: pairwise arc consistency.
+- SKY: subset DP over used-digit masks (256 states), F/B record-count bitmasks.
+- `main(argc, argv)`: `--verbose` prints solutions/nodes/propagation calls/branch attempts/elapsed/uniqueness; always prints grid then 64-digit string; exit 1 if no solution, 0 otherwise. Uses `__builtin_popcount/ctz/clz` (GCC fine). Never invokes executable; no hardcoded answer; constraints are transcribed data.
+
+## Solution (UNIQUE — verified)
+```
+15647382
+86724531
+31452867
+28316475
+67235148
+72183654
+43578216
+54861723
+```
+64-digit: `1564738286724531314528672831647567235148721836544357821654861723`
+- `./puzzle <string>` → `SOLVED`, exit 0 (re-checked after all edits).
+- Independent Python re-check: all 20 conditions (Latin + 19 constraints) pass.
+- Uniqueness: exhaustive enumeration. C++ solver: exactly 1 (stops only after 2nd found). Independent Python prototype (`/tmp/proto.py`, bitmask domains + propagation + MRV, weighted targets bug fixed [32,35,19,27,34,33]): exactly 1 solution, 12607 nodes, 49.72 s.
+
+## Measured C++ solver performance (Release build, 5 runs after final rebuild)
+```
+solutions found: 1
+search nodes: 2048
+propagation calls: 4251
+branch attempts: 4250
+elapsed: 0.328–0.344 s  (wall ~0.35 s)
+unique: yes
+```
+Last run: elapsed 0.33599 s.
+
+## Failed approaches / incorrect assumptions (documented in analysis.md)
+- First Python prototype: WEIGHTED targets omitted (`None`), crash; fixed.
+- THERMO non-decreasing vs strict — disassembly (`jl`) settles strict.
+- SKY from top vs bottom — case 2 passes cells in listed order starting (8,6), so from bottom.
+- SKY forward/backward record-count DP initially needed care; C++ same formulation, both find same grid.
+- STRIP `-Warray-bounds` warning from 4-element scratch array — widened to 8, results unchanged.
+- GDB had no type info — used disassembly + rodata instead.
+
+## Remaining uncertainties
+None about rules (confirmed in disassembly + decoded stored data + executable + independent checker). Only soft point: "search node" count depends on propagation definition; uniqueness claim doesn't depend on it, only on exhaustive enumeration with sound (necessary-only) pruning, reproduced in Python.
+
+## Next action
+Give final response covering: rules discovered, how discovered, solving algorithm + why selected, solution, uniqueness, measured execution time/search statistics, incorrect assumptions/failed approaches, remaining uncertainties.

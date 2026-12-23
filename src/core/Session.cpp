@@ -1,0 +1,195 @@
+#include "core/Session.hpp"
+#include "core/Tokens.hpp"
+#include "data/Json.hpp"
+#include <algorithm>
+#include <stdexcept>
+#include <utility>
+
+namespace keeb {
+std::size_t History::interrupted() const {
+    return std::ranges::count_if(turns, [](const Turn& t) { return t.answer.empty(); });
+}
+
+void ToolPreview::append(std::string_view name_part, std::string_view arguments) {
+    name += name_part;
+    bytes += arguments.size();
+    // Show code as it arrives, even when an escape straddles two SSE events.
+    // Preserve other escapes verbatim until the full JSON can be parsed.
+    for (char c : arguments) {
+        if (!escaped_) {
+            if (c == '\\') escaped_ = true;
+            else text += c;
+            continue;
+        }
+        escaped_ = false;
+        switch (c) {
+            case 'n': text += '\n'; break;
+            case 't': text += '\t'; break;
+            case 'r': text += '\r'; break;
+            case '"': case '\\': case '/': text += c; break;
+            default: text += '\\'; text += c;
+        }
+    }
+}
+
+Session::Session(std::string instructions) : instructions_(std::move(instructions)) {
+    if (!instructions_.empty())
+        notice("Loaded AGENTS.md as system (~" + std::to_string(message_tokens(instructions_)) +
+               " tokens). F2 to inspect.");
+}
+
+void Session::activate(Skill skill) {
+    new_tags_ += "[" + skill.name + "] ";
+    skills_.push_back(std::move(skill));
+}
+
+void Session::begin(std::string user) {
+    pending_ = {user, {}};
+    pending_active_ = true;
+    if (!new_tags_.empty()) user.insert(0, new_tags_);
+    new_tags_.clear();
+    notice(std::move(user), Kind::User);
+}
+
+void Session::begin_continuation() {
+    if (pending_active_ || !can_continue_from_tool())
+        throw std::logic_error("No completed tool exchange to continue.");
+    pending_ = {};
+    pending_active_ = true;
+}
+
+bool Session::can_continue_from_tool() const {
+    if (turns_.empty() || turns_.back().rounds.empty() ||
+        (!turns_.back().answer.empty() && !(summarized_ && turns_.size() == 1)))
+        return false;
+    const auto& calls = turns_.back().rounds.back().calls;
+    return !calls.empty() && std::ranges::all_of(calls, [](const Call& call) { return !call.result.empty(); });
+}
+
+void Session::steer(std::string text) {
+    if (!pending_active_) throw std::logic_error("No active turn to steer.");
+    // An in-flight batch already has a round. Insert only after all its results.
+    pending_.steering.push_back({pending_.rounds.size(), text});
+    notice(std::move(text), Kind::Steering);
+}
+
+void Session::append(Kind kind, const std::string& text) {
+    if (pending_active_ && kind == Kind::Answer) pending_.answer += text;
+    if (pending_active_ && kind == Kind::Thinking) pending_.reasoning += text;
+    if (!transcript_.empty() && transcript_.back().kind == kind)
+        transcript_.back().text += text;
+    else notice(text, kind);
+}
+
+void Session::begin_round(std::vector<Call> calls) {
+    pending_.rounds.push_back({std::exchange(pending_.answer, {}), std::move(calls),
+                               std::exchange(pending_.reasoning, {})});
+}
+
+void Session::result(std::size_t index, std::string text) {
+    pending_.rounds.back().calls.at(index).result = std::move(text);
+}
+
+Turn Session::take_interrupted() {
+    auto turn = std::exchange(pending_, {});
+    pending_active_ = false;
+    turn.answer.clear();
+    turn.reasoning.clear();
+    // Calls run sequentially. Only the last batch can have a suffix without
+    // results. Never replay those calls or invent placeholder responses.
+    if (!turn.rounds.empty()) {
+        auto& calls = turn.rounds.back().calls;
+        while (!calls.empty() && calls.back().result.empty()) calls.pop_back();
+        if (calls.empty()) {
+            turn.rounds.pop_back();
+            for (auto& steer : turn.steering)
+                steer.after_rounds = std::min(steer.after_rounds, turn.rounds.size());
+        }
+    }
+    return turn;
+}
+
+void Session::restore_turn(std::size_t index, Turn turn) {
+    if (index > turns_.size()) throw std::runtime_error("Invalid snapshot position");
+    turns_.insert(turns_.begin() + index, std::move(turn));
+}
+
+void Session::finish(bool completed, std::int64_t measured_tokens) {
+    if (!pending_active_) return;
+    auto turn = completed ? std::exchange(pending_, {}) : take_interrupted();
+    pending_active_ = false;
+    turn.measured_tokens = measured_tokens;
+    turns_.push_back(std::move(turn));
+}
+
+void Session::reset_measurements() {
+    for (auto& turn : turns_) turn.measured_tokens = 0;
+}
+
+void Session::notice(std::string text, Kind kind) {
+    transcript_.push_back({kind, std::move(text)});
+}
+
+ShellDisplay Session::show_call(const Call& call) {
+    ShellDisplay display;
+    auto args = call.arguments;
+    if (call.name == "shell") {
+        try {
+            const auto params = Json::parse(args);
+            auto line = params.at("command").string();
+            display.preview = line.substr(0, 256);
+            if (params.contains("timeout_seconds")) {
+                display.timeout = params.at("timeout_seconds").integer();
+                line = "[timeout " + std::to_string(*display.timeout) + "s]  " + line;
+            }
+            args = std::move(line);
+        }
+        catch (const std::exception&) {} // Keep malformed calls visible.
+    }
+    notice("TOOL  " + call.name + "  " + args, Kind::Action);
+    return display;
+}
+
+void Session::show_result(const std::string& name, Kind kind, const std::string& result) {
+    const auto split = result.find('\n');
+    if (name != "shell" && name != "LOCAL" && split != result.npos)
+        notice(result.substr(split+1), Kind::Output);
+    notice(name + "  " + result.substr(0, split), kind);
+}
+
+void Session::pin(std::string text) {
+    if (turns_.empty()) throw std::runtime_error("Send the initial task before pinning.");
+    if (text.find_first_not_of(" \t\n\r") == std::string::npos)
+        throw std::runtime_error("Use /pin followed by a correction.");
+    pins_.push_back(std::move(text));
+    notice("Pinned after the original task\n" + pins_.back());
+}
+
+void Session::replace_prefix(std::size_t count, std::size_t keep_rounds, std::string summary) {
+    if (!count || count > turns_.size() || summary.empty() ||
+        keep_rounds > turns_[count - 1].rounds.size())
+        throw std::logic_error("Invalid summary replacement");
+    // Preserve the first user message, pins and the entire display transcript.
+    turns_.front().answer = std::move(summary);
+    turns_.front().reasoning.clear();
+    if (keep_rounds) {
+        auto& boundary = turns_[count - 1];
+        const auto drop = boundary.rounds.size() - keep_rounds;
+        boundary.rounds.erase(boundary.rounds.begin(), boundary.rounds.begin() +
+                              static_cast<std::ptrdiff_t>(drop));
+        std::erase_if(boundary.steering, [drop](const Steering& steer) {
+            return steer.after_rounds < drop;
+        });
+        for (auto& steer : boundary.steering) steer.after_rounds -= drop;
+        boundary.measured_tokens = 0;
+    }
+    if (count > 1 || !keep_rounds) {
+        turns_.front().rounds.clear();
+        turns_.front().steering.clear();
+    }
+    turns_.front().measured_tokens = 0;
+    turns_.erase(turns_.begin() + 1, turns_.begin() +
+                 static_cast<std::ptrdiff_t>(count - (keep_rounds && count > 1 ? 1 : 0)));
+    summarized_ = true;
+}
+}

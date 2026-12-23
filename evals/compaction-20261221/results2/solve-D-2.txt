@@ -1,0 +1,72 @@
+# Handoff — 8×8 Latin Constraint Puzzle (continued)
+
+## Task (from user, full)
+Investigate standalone `./puzzle`, discover rules, implement independent C++20 solver (std library only, no hardcoding, no repeated invocation), prove uniqueness, deliver: solver, `CMakeLists.txt`, `solution.txt`, `analysis.md`, final report. Use Rizin. Do not modify executable, no previous history/external files/AI/internet. Compile & execute in environment, verify against original.
+
+## Environment / state
+- `/workspace` — only file initially: `puzzle` (59392 bytes, ELF 64-bit LSB PIE, x86-64, musl, not stripped, debug_info, GCC 14.2.0 Alpine).
+- Tools: rizin 0.9.1, rz-bin, objdump, nm, readelf, strings, python3, gdb, g++, cmake 3.31.7.
+- **Nothing written yet** — no solver/CMake/solution.txt/analysis.md created. Investigation complete; only implementation + verification remain.
+- Temp dumps: `/tmp/cc.txt`, `/tmp/checkConstraint.txt`, `/tmp/cts2.txt` (constraintToString, 4034 lines).
+
+## CLI (verified by running)
+- No/wrong args: `Usage: ./puzzle <64-digit-candidate>` exit 2.
+- `--help`: description, exit 0. `--constraints`: 19 constraints (below), exit 0.
+- Candidate: exactly 64 chars, each `1..8`, row-major, row 1 first. Else `Malformed input: expected exactly 64 characters, each in 1..8.` exit 2.
+- Well-formed invalid: `INCORRECT` exit 1. Valid: `SOLVED` exit 0. All-`12345678` repeated: INCORRECT.
+
+## Rules — ALL CONFIRMED via Rizin + initializer data (not just `--constraints` text)
+Constraint struct: offset 0 = type (enum), +8 = vector<Cell> ptr, +0x20 = target, +0x28 = vector<int> (weights) ptr. Cell = `{int row, int col}`, 0-based internally, grid index `row*8+col`.
+
+Enum → type (from `constraintToString` @0x6460 switch): **0 CAGE, 1 THERMO, 2 SKY, 3 KNIGHT, 4 STRIP, 5 WEIGHTED, 6 DIAG**.
+
+`checkConstraint` @0x3110 (switch table @0xa768):
+- **0 CAGE**: sum of listed cells == target.
+- **1 THERMO**: strictly increasing along listed order (consecutive pairs `prev < next`).
+- **2 SKY** (case @0x33c0, inlined visibility): exactly 8 cells; count of left-to-right record highs in listed order == target. First element counts if > 0 (always true for 1..8). Same logic as `visibilityCount` @0x30a0.
+- **3 KNIGHT**: exactly 2 cells; `|v1 − v2| == target`. No geometric knight-move check (all listed pairs happen to be knight moves, but semantics = absdiff only).
+- **4 STRIP**: exactly 8 cells; `sum(first 4) − sum(last 4) == target`.
+- **5 WEIGHTED**: sizes of cells and weights vectors must match; `Σ cell_value × weight` in listed order == target.
+- **6 DIAG**: exactly 2 cells; first value < second.
+
+`checkAll` @0x34d0: Latin check (inlined; same algorithm as `checkLatin` @0x2e40 — each row and each column, values 1..8, no duplicates) AND all 19 `checkConstraint` calls (constraint stride 0x40 = 64 bytes, count 0x13 = 19, passed as span).
+
+`main` @0x20d0: argc must be 2; `--help` / `--constraints` string-compared first (order in code: help, then constraints); then length must be 0x40 = 64 and each char `('1'..'8')` (`lea -0x31`, `cmp $7, ja` malformed); stored as int 1..8 row-major; calls `checkAll(grid, kPuzzleConstraints, 19)` → SOLVED/0 or INCORRECT/1.
+
+## The 19 constraints (1-based coordinates as printed; 0-based stored values verified identical +1)
+```
+Latin: each row/column contains 1..8 exactly once.
+1. WEIGHTED (1,7),(2,2),(5,7) w=1,2,3 → 32
+2. WEIGHTED (1,4),(6,4),(6,7) w=1,2,3 → 35
+3. WEIGHTED (4,1),(5,6),(8,1) w=1,2,3 → 19
+4. WEIGHTED (1,2),(3,6),(7,6) w=1,2,3 → 27
+5. WEIGHTED (1,2),(4,6),(7,4) w=1,2,3 → 34
+6. WEIGHTED (1,1),(2,5),(8,3) w=1,2,3 → 33
+7. THERMO (6,2),(7,2),(8,2)
+8. CAGE (4,5),(5,5),(6,5) sum=14
+9. CAGE (1,1),(2,1) sum=9
+10. THERMO (7,7),(8,7),(8,8)
+11. KNIGHT (2,3),(3,5) absdiff=5
+12. KNIGHT (4,6),(5,4) absdiff=1
+13. CAGE (1,4),(2,4),(3,4) sum=11
+14. STRIP row 6: (6,1..8) first4−last4=0  (⇒ each half sums to 18, since row total 36)
+15. CAGE (6,8),(7,8) sum=10
+16. DIAG (2,6) < (3,7)
+17. SKY (8,6),(7,6),(6,6),(5,6),(4,6),(3,6),(2,6),(1,6) visibility=2 (column 6, bottom-up)
+18. KNIGHT (4,1),(5,3) absdiff=0  (⇒ equal values)
+19. CAGE (6,5),(7,5) sum=11
+```
+Verification notes: stored 0-based initializer lists in `.rodata` (C.* constants) decoded with Python — all match `--constraints`. Weighted weights vector always `{1,2,3}`. Targets confirmed in `_GLOBAL__sub_I_main` @0x2410 (movl into `kPuzzleConstraints` @0xd300, stride 0x40). Note: `kPuzzleConstraints` is lazy-initialized (guard @0xd2f0); GDB attempt failed — no debug info for the namespace variables (only CRT symbols have DWARF), but this did not matter; use `pd`/`pdr` on `constraintToString` if needed again (plain `pdf` errors: "Linear size differs too much").
+
+## Remaining work
+1. **Write solver** (e.g. `solver.cpp` + `CMakeLists.txt`, C++20, std lib only): backtracking over 8×8 Latin grid with row/col bitmasks, MRV cell selection, constraint pruning (partial checks for cages/weighted bounds, thermo strictness, knight absdiff, diag, strip halves, sky record-high bounds). Enumerate **all** solutions to prove uniqueness; print stats (nodes, time, solution count). Full final check independent of pruning.
+2. Build with CMake, run, capture measured time/search stats. Write `solution.txt` (64-digit string; grid rows also acceptable).
+3. Verify: `./puzzle <solution>` → `SOLVED` exit 0; solver's own checker passes.
+4. Write `analysis.md`: investigation (Rizin findings vs assumptions), mathematical deductions, solver design, verification, uniqueness evidence.
+5. Final report to user: rules, discovery, algorithm + why chosen, solution, uniqueness, measured time + search stats, incorrect assumptions/failed approaches, remaining uncertainties.
+
+## Failed approaches / pitfalls encountered
+- `pdf` on `constraintToString` failed (linear size) — used `pdr`. First `constraintToString` grep via `pdf` produced no output (exit 1) — re-ran with `pdr`.
+- GDB symbol access failed (`puzzle::Constraint` unknown — no DWARF for user namespace). Worked around by decoding `.rodata` initializer lists directly + reading `_GLOBAL__sub_I_main` stores.
+- Initial assumption that SKY/STRIP case numbers (2/4) might be swapped — confirmed: case 2 = SKY (visibility logic), case 4 = STRIP (first-4 vs last-4 subtraction at 0x33a9–0x33b2).
+- No incorrect rule assumptions remain: every case 0–6, enum name, and all cell/target/weight data double-checked against both disassembly and stored initializers.

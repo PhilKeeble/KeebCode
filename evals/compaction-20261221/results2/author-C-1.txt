@@ -1,0 +1,105 @@
+# Conversation Summary — 8×8 Latin Constraint Puzzle (C++20)
+
+## Task
+Design and implement a challenging, original, standalone mathematical logic puzzle in C++20, autonomously (no design questions). Requirements covered 8 sections:
+
+1. **Project structure**: `src/`, `tests/`, `CMakeLists.txt`, `specification.md`, `solution.txt`, `verification.md`, `build/`, `release/` (exactly one executable `release/puzzle`). RAII, value semantics, memory-safe, stdlib only.
+2. **Puzzle design**: 8×8, digits 1–8, every row/column a permutation. No givens. ≥4 interacting constraint families, exactly one solution, no single family determines solution, no per-row/per-region independence.
+3. **Generation**: deterministic fixed seed; generate valid grid first, derive constraints, select challenging subset preserving uniqueness, remove redundancies, evaluate multiple instances, record seed/process/statistics in `verification.md`. Reproducible.
+4. **Reference solver**: independent (no access to generated solution); propagation + MRV backtracking; count solutions to ≥2; stats: solutions, nodes, backtracks, max depth, candidates eliminated, elapsed time; compare against generated grid.
+5. **Challenge executable**: standalone Linux x86-64 `puzzle`, offline/deterministic. Input = 64 digits row-major. `SOLVED` + exit 0 / `INCORRECT` + exit 1 / malformed exit 2. `--help`, `--constraints` (machine-readable). Must evaluate constraints, **not embed/compare stored answer**; no generator/solver in it; no networking/filesystem/anti-debugging/self-modifying.
+6. **Automated verification**: valid solution, incorrect grids, invalid row/column permutations, individual families, wrong lengths, out-of-range chars, empty input, extra args, deterministic generation, uniqueness; ≥1000 invalid candidates (many Latin-valid but constraint-violating) none accepted; Debug + Release; ASan/UBSan if supported.
+7. **Deliverables**: `release/puzzle` only; `solution.txt` outside release; `specification.md`; `verification.md` (compiler version, build commands, seed, counts by family, solver stats, uniqueness, test results, sanitizers, SHA-256 of final executable, limitations).
+8. **Completion**: concise plan first, then implement, compile/run everything, final requirement-by-requirement checklist + measured difficulty summary. Do not fabricate results.
+
+## Environment (measured)
+- `/workspace`, empty initially (no git repo)
+- g++ (Alpine) 14.2.0, CMake 3.31.7, Python 3.12.16, Linux 6.6.114.1 WSL2 x86_64, 4 cores, `sha256sum` available
+- Directories created: `src/`, `tests/`, `build/`, `release/`
+
+## Plan presented (already done)
+1. Puzzle: 8×8 Latin + six families: cage sums, thermo chains, skyscraper visibility, knight-move differences, first/second-half strip differences, distant inequalities + diagonal balance.
+2. Code: `src/constraints` (definitions + checker), `src/solver` (bitmask domains, propagation + MRV backtracking, counts to 2), `src/generator` (seeded Latin generation, constraint derivation, uniqueness-preserving minimisation).
+3. Executables: standalone `puzzle` (embeds only constraints), separate `generator` and `verify`.
+4. Verification: CMake Debug/Release, ASan/UBSan, ≥1000 invalid candidates, uniqueness & family-alone checks, docs.
+
+## Files written (complete, except instance header is a placeholder)
+
+### `src/constraints.hpp` / `src/constraints.cpp`
+- `kSize = 8`, `Grid = array<array<int,8>,8>` (0 = empty), `Cell {r,c}` 0-based, `Family` enum: `Cage, Thermo, Sky, Knight, Strip, Weighted, Diag`.
+- `Constraint { family, vector<Cell> cells, int target, vector<int> weights }` with semantics documented in header:
+  - **Cage**: 2–3 cells, target = sum.
+  - **Thermo**: chain from bulb in increasing order, target 0.
+  - **Sky**: 8 cells in viewing order, target = visibility count.
+  - **Knight**: 2 cells knight-apart, target = |a−b|.
+  - **Strip**: 8 cells natural order, target = sum(first 4) − sum(last 4).
+  - **Weighted**: 3 distant cells, weights permutation of {1,2,3}, target = weighted sum.
+  - **Diag**: 2 diagonally adjacent, first < second, target 0.
+- Functions: `checkLatin`, `checkConstraint`, `checkAll` (Latin + all), `visibilityCount`, `constraintToString` (1-based, e.g. `CAGE cells=(2,3),(2,4) sum=11`), `constraintToCpp` (emits initialiser for header).
+- Note: `constraintToCpp` uses `std::string out += "    {Family::";` then family name, cells, target, weights, ending `}},`.
+
+### `src/solver.hpp` / `src/solver.cpp`
+- `SolveStats { nodes, backtracks, candidatesEliminated, maxDepth, solutionsFound, elapsed }`, `SolveResult { solutionsFound, hasFirstSolution, firstSolution, stats }`.
+- `SolveResult solve(const vector<Constraint>&, uint64_t limit)` — bitmask domains (bits 0–7 = values 1–8), deterministic, no hashing-order dependence.
+- Propagation: unit propagation on rows/columns (hidden singles + peer removal); exact Cage/Knight/Weighted filtering by enumerating target-satisfying, row/col-distinct combinations (precomputed in `buildCombos`); Thermo/Diag pairwise inequalities; Sky/Strip full-line enumeration with cache (`permCache`, `map<vector<uint16_t>, vector<uint16_t>>`).
+- Search: MRV (smallest domain, tie-break by constraint degree), backtracking, counts to `limit`.
+- Known design detail: in `filterLine` the Sky prune uses `vis + (kSize - pos - 1) < target`; Strip accumulates first/second sums and checks at leaf. In `Searcher::run`, leaf grids verified with `checkAll` before counting. `Searcher` holds `pres, cons, degrees, limit, stats, hasFirst, first`. Note: designated-initialiser aggregate construction `Searcher searcher{pres, cons, degrees, limit, stats};`.
+
+### `src/generator.hpp` / `src/generator.cpp`
+- `GeneratedInstance { seed, solution, constraints }`, `generate(seed, maxConstraints)`, `candidateConstraints(const Grid&)`.
+- `randomLatin(rng)`: row 0 = random permutation, following rows cyclic shifts, optional transpose, then random row/col/symbol permutations (always Latin). Note: a first draft with a dummy `shuffled` helper was fully replaced by this cleaner version.
+- `candidateConstraints` (fixed order):
+  - Cages: all horizontal/vertical dominoes & trominoes (sums from solution).
+  - Thermos: self-avoiding cardinal chains length 3–5 starting at every cell, kept only if strictly increasing; emitted in bulb→increasing order.
+  - Sky: every row/column, both directions (32 constraints).
+  - Knight: all knight pairs once, absolute difference.
+  - Strip: every row/column, natural order, first4−last4.
+  - Weighted: all triples pairwise Chebyshev distance ≥ 3, weights {1,2,3} in listed (lexicographic flat) order.
+  - Diag: all diagonally adjacent pairs, ordered by value (smaller first).
+- `generate(seed, maxConstraints)`: Phase 1 — shuffle pool with `mt19937_64(seed)`, add constraints until `solve(current, 2)` is unique; if `current.size() > maxConstraints`, resize and fall back to full pool if uniqueness lost. Phase 2 — greedy minimisation pass (try removing each, keep removal iff unique). **Default invocation uses seed 20240917, max 26** (from `generator_main.cpp`).
+- Generator calls `solve()` many times — performance is the main open risk (pool is large, ~hundreds of cages + many thermos + many weighted triples; Phase 1 may be slow if early shuffled constraints are weak). If too slow, consider tightening/trying alternative seeds or max values.
+
+### `src/main.cpp` (challenge executable)
+- Parses exactly one 64-char arg, chars '1'–'8' → else exit 2 with stderr message. `--help` (exit 0, explains format/outputs), `--constraints` (prints Latin rule then `constraintToString` for each of `kPuzzleConstraints`). Valid → `SOLVED` exit 0; invalid → `INCORRECT` exit 1; wrong argc → usage, exit 2. Uses only `puzzle_core` checker; no generator/solver code linked.
+
+### `src/generator_main.cpp`
+- Options: `--seed` (default 20240917), `--max` (default 26), `--header` (default `src/puzzle_constraints.hpp`), `--text` (default `puzzle_constraints.txt`), `--solution` (default `solution.txt`).
+- Prints `seed=`, `constraints=`, `family.<NAME>=` counts, `generated_solution=`, `generation_seconds=`, then independent `solve(...,2)` stats (`solutions=`, `nodes=`, `backtracks=`, `max_depth=`, `candidates_eliminated=`, `solve_seconds=`, `solver_solution=`, `matches_generated=`). Writes constraint header (C++ `kPuzzleConstraints` array + `kConstraintCount`), text file, solution.txt. Exit 0 iff unique and matches.
+
+### `src/verify_main.cpp`
+- Reads `solution.txt` (option `--solution`; `--header` accepted but unused, header compiled in). Prints `constraint_count=`, `family.*=`, `stored_is_valid=`, solver stats, `matches_stored=`, then `family_alone.<FAMILY>.count=`, `solutions_at_least=` (capped at 2), `seconds=` for each non-empty family. Exit 0 iff unique + matches stored.
+
+### `src/puzzle_constraints.hpp` — **PLACEHOLDER, must be regenerated**
+Currently: `kConstraintCount = 0`, empty array. Generated by running `generator` after build. `main.cpp`/`verify_main.cpp` depend on it; tests skip instance checks while empty.
+
+### `CMakeLists.txt`
+- C++20, `CMAKE_CXX_STANDARD_REQUIRED ON`, extensions OFF, default build type Release. `-Wall -Wextra -Wpedantic` on `puzzle_core`.
+- Targets: `puzzle_core` (constraints, solver, generator), `puzzle` (main.cpp), `generator` (generator_main.cpp), `verify` (verify_main.cpp). `enable_testing()`; `puzzle_tests` (tests/test_constraints.cpp), `puzzle_stress` (tests/test_stress.cpp), registered as `puzzle_tests` and `puzzle_stress 12345 1000`.
+
+### `tests/test_constraints.cpp`
+- Unit tests: visibility counts; hand Latin grid (string literal) + swap breaks Latin; Cage/Thermo/Knight/Diag/Weighted on small grid; Sky/Strip on ascending row; Latin-only `solve({},2)` returns 2 and valid first solution.
+- Instance tests (skipped if `kPuzzleConstraints` empty): `solution.txt` 64 digits, `checkAll` + Latin; solver uniqueness + equals stored; all 7 families present; **removing any single constraint breaks uniqueness** (minimality); each family with ≥2 constraints alone gives ≥2 solutions; all 448 single-cell mutations rejected; all 224 row-swaps rejected; 200 random row-permutations (seed 42) all rejected; determinism: `generate(777, 40)` twice identical + unique. Prints `ALL PASS`/`FAILURES (N checks)`.
+- **Fixed just before compaction**: added missing `#include <fstream>` (edit applied successfully).
+
+### `tests/test_stress.cpp`
+- Usage: `puzzle_stress [seed=12345] [count=1000]`. Reads `solution.txt`, requires non-empty constraints. Mixes 3 modes cyclically: random digit string; random Latin square (cyclic + row/col/symbol permutations); stored solution with one row permuted (note: implementation picks row index twice via separate `rng()` calls — harmless). Counts `tested`, `latin_candidates`, `wrong_accepted` (accepted but ≠ stored). Exit 0 iff `wrong_accepted == 0 && tested == wanted`, prints `STRESS PASS`.
+
+## Current state / next steps
+- **Nothing has been compiled or run yet.** No `build/` artefacts, no generated `src/puzzle_constraints.hpp`, no `solution.txt`, no docs, no `release/puzzle`.
+- Immediate next steps:
+  1. Configure + build Release: `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j4` (watch for warnings/errors, esp. `__builtin_ctz/popcount` usage and aggregate init).
+  2. Run `./build/generator` (defaults seed 20240917, max 26) — may take a while; time it. If too slow or non-unique, try other seeds/max values (generator falls back to full pool, but that may be huge — if so, raise `--max` or tweak Phase 1). Regenerates `src/puzzle_constraints.hpp`, `puzzle_constraints.txt`, `solution.txt`.
+  3. Rebuild (header changed), run `./build/verify`, `./build/puzzle --help`, `--constraints`, `puzzle $(cat solution.txt)` → expect `SOLVED`/0; test malformed cases (short, '0', '9', empty, extra args) → exit 2.
+  4. `ctest --test-dir build --output-on-failure` (includes minimality + family-alone + 200 row-perms + determinism seed 777).
+  5. Debug build (`build-debug`) + ASan/UBSan build (`build-asan`, `-fsanitize=address,undefined -fno-sanitize-recover=all`) — run tests + executable checks.
+  6. Copy Release `puzzle` to `release/puzzle` (exactly one file), verify standalone from different cwd, SHA-256 it.
+  7. Write `specification.md` and `verification.md` with real measured values only.
+  8. Final response: requirement-by-requirement checklist + difficulty summary.
+
+## Watch-outs / decisions made
+- 1-based coordinates in all human/machine-readable output; 0-based internally.
+- Puzzle must not embed solution: `main.cpp` only checks constraints.
+- Generator minimisation is single-pass greedy (not fully re-checked after later removals — acceptable, tests verify minimality directly).
+- Weighted triples require Chebyshev distance ≥ 3 for all three pairs (genuinely distant).
+- `generate(777, 40)` in tests may be slow — if tests time out, reduce max or drop determinism check scope.
+- Alpine: no GNU `libstdc++` issues expected; `__builtin_*` used deliberately.

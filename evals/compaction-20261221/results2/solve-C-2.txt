@@ -1,0 +1,121 @@
+# Continuation Summary
+
+## Task
+Standalone Linux executable `puzzle` in `/workspace`. Need to investigate, document (Rizin), reconstruct math rules, write independent C++20 solver (stdlib only), CMakeLists.txt, solution.txt, analysis.md. No hardcoding answer, no invoking executable as substitute for solver. Determine uniqueness, compile/run solver, verify with `./puzzle`. Do not modify executable, no external files/AI/internet. Report rules, discovery, algorithm, solution, uniqueness, timing/stats, failed assumptions, uncertainties.
+
+## Environment
+- `/workspace` initially only `puzzle` (59392 bytes, `-rwxr-xr-x`)
+- `puzzle: ELF 64-bit LSB pie executable, x86-64, dynamically linked, interpreter /lib/ld-musl-x86_64.so.1, BuildID 7118bbacc1dd1df5d290e7a6a2b1426cec649a99, with debug_info, not stripped`
+- Tools: `rizin 0.9.1`, `rz-bin`, `objdump, nm, strings, python3, g++ 14.2.0 (Alpine), cmake 3.31.7`, `gdb` available.
+- Work done so far: investigation only. No solver/CMakeLists.txt/solution.txt/analysis.md written yet. No solution found yet.
+
+## Executable interface (verified by running)
+- No args → Usage to stderr, exit 2. Also `help`, stdin input, `1` stdin → same. Arg-count based.
+- `./puzzle --help` exit 0:
+```
+puzzle - 8x8 Latin constraint puzzle
+Usage: ./puzzle <64-digit-candidate>
+  The candidate is the grid in row-major order (row 1 first),
+  64 digits, each 1-8. No givens are supplied: solve from the
+  constraints shown by --constraints.
+Output: SOLVED (exit 0) if the grid is a valid solution,
+        INCORRECT (exit 1) if it is a well-formed but invalid grid,
+        exit 2 for malformed input.
+Options:
+  --help          show this help
+  --constraints   list all mathematical clues
+```
+- `./puzzle --constraints` exit 0 (see below).
+- Well-formed invalid e.g. `12345678`×8 → `INCORRECT`, exit 1.
+- Malformed: length ≠64 or char outside `1..8` (63 chars, leading `0`, 8 chars) → `Malformed input: expected exactly 64 characters, each in 1..8.` exit 2.
+- Coordinates 1-based (row, col), row-major input.
+- `main` @0x20d0: requires argc==2 else usage/exit 2. Compares arg to `--help` then `--constraints` (0xa2fb). Else requires string length == 0x40 (64, `cmpq $0x40,0x18(%rsp)`), each char `c-0x31 <= 7` (unsigned) else malformed. Fills grid, calls `checkAll(grid, kPuzzleConstraints, 0x13=19)`. Returns 0 + `SOLVED` (0xa309) if true else 1 + `INCORRECT` (0xa311).
+- `checkAll` @0x34d0: calls `checkLatin` first (inlined, duplicate checks), then loops 19 `Constraint`s (stride 0x40=64), calling `checkConstraint`, short-circuits false.
+
+## Constraints from `--constraints` (verbatim)
+```
+Latin rule: every row and column contains 1..8 exactly once.
+WEIGHTED cells=(1,7),(2,2),(5,7) weights=1,2,3 weighted-sum=32
+WEIGHTED cells=(1,4),(6,4),(6,7) weights=1,2,3 weighted-sum=35
+WEIGHTED cells=(4,1),(5,6),(8,1) weights=1,2,3 weighted-sum=19
+WEIGHTED cells=(1,2),(3,6),(7,6) weights=1,2,3 weighted-sum=27
+WEIGHTED cells=(1,2),(4,6),(7,4) weights=1,2,3 weighted-sum=34
+WEIGHTED cells=(1,1),(2,5),(8,3) weights=1,2,3 weighted-sum=33
+THERMO cells=(6,2),(7,2),(8,2)
+CAGE cells=(4,5),(5,5),(6,5) sum=14
+CAGE cells=(1,1),(2,1) sum=9
+THERMO cells=(7,7),(8,7),(8,8)
+KNIGHT cells=(2,3),(3,5) absdiff=5
+KNIGHT cells=(4,6),(5,4) absdiff=1
+CAGE cells=(1,4),(2,4),(3,4) sum=11
+STRIP cells=(6,1),(6,2),(6,3),(6,4),(6,5),(6,6),(6,7),(6,8) first4-minus-last4=0
+CAGE cells=(6,8),(7,8) sum=10
+DIAG cells=(2,6),(3,7)
+SKY cells=(8,6),(7,6),(6,6),(5,6),(4,6),(3,6),(2,6),(1,6) visibility=2
+KNIGHT cells=(4,1),(5,3) absdiff=0
+CAGE cells=(6,5),(7,5) sum=11
+```
+
+## Rizin / disassembly findings (verified)
+
+Symbols:
+- `puzzle::kPuzzleConstraints` GLOBAL OBJ size 1216 = `std::array<puzzle::Constraint,19>` in `.bss` @0xd300 (stride 64 bytes each). Guard @0xd2f0.
+- `puzzle::checkLatin(array<array<int,8>,8>)` @0x2e40
+- `puzzle::checkConstraint(Constraint const&, array<array<int,8>,8> const&)` @0x3110 (954 bytes)
+- `puzzle::checkAll(...)` @0x34d0
+- `puzzle::visibilityCount(array<int,8> const&)` @0x30a0
+- `puzzle::constraintToString` @0x6460, `puzzle::constraintToCpp` @0x3770, `main` @0x20d0
+- `puzzle::Cell` = pair of ints (8-byte stride).
+
+`Constraint` layout (inferred, verified by init code): +0x00 kind (int), +0x08 `cells` vector ptr, +0x10 end ptr, +0x20 target (int), +0x28 `weights` vector ptr, +0x30 end ptr. 64 bytes total.
+
+`checkConstraint` switch on kind at 0x3131, table @0xa768 (relative offsets):
+- 0 → 0x31f0, 1 → 0x3230, 2 → 0x33c0, 3 → 0x32b0, 4 → 0x3300, 5 → 0x3138, 6 → 0x31b8. Grid indexed `r*8+c`, 0-based internally.
+
+`constraintToString` switch table @0xa7a0 confirms enum:
+- **0 = CAGE** (`str.CAGE` 0xa397)
+- **1 = THERMO** (`str.THERMO` 0xa39c)
+- **2 = SKY** (`str.visibility` 0xa3b3)
+- **3 = KNIGHT** (`str.KNIGHT` 0xa37c, `str.absdiff` 0xa3c0)
+- **4 = STRIP** (`str.STRIP` 0xa383, `str.first4_minus_last4` 0xa3ca)
+- **5 = WEIGHTED** (`str.WEIGHTED` 0xa389, `str.weighted_sum` 0xa3eb)
+- **6 = DIAG** (`str.DIAG` 0xa392)
+
+Semantics from disassembly:
+- **case 0 CAGE**: sum over `cells` of grid[r][c] == target (+0x20).
+- **case 1 THERMO**: strictly increasing along listed order (each successive `>` previous).
+- **case 2 SKY**: exactly 8 cells (byte diff 0x40); builds array in listed order; counts successive maxima (record highs, first always counts if nonzero); compare to target. Equivalent to `visibilityCount`. Verified at 0x33c0–0x34ad (inlined unrolled loop).
+- **case 3 KNIGHT**: exactly 2 cells; `abs(grid[a]-grid[b]) == target` (+0x20).
+- **case 4 STRIP**: exactly 8 cells; sums first 4 cells and last 4 cells (explicit unrolled adds at 0x3300–0x33b5), checks `sum(first4) - sum(last4) == target`. (Here target=0.)
+- **case 5 WEIGHTED**: lengths of `cells` and `weights` (+0x28) must match; `sum(weights[i] * grid[cells[i]]) == target` (+0x20).
+- **case 6 DIAG**: exactly 2 cells; returns `grid[first] < grid[second]` (setl).
+- `visibilityCount` @0x30a0: starts count=1 (if first>0), then for each subsequent element if `> max_so_far` increment and update max. i.e. left-to-right maxima count.
+- `checkLatin` @0x2e40: unrolled over rows; for each row, checks each value in 1..8 (`v-1 <= 7` unsigned) and no duplicate in row (byte seen-arrays on stack) and no duplicate in column (second seen-array indexed by col); returns 1 if all pass.
+
+### Stored data verified in `.rodata` via initializer in `_GLOBAL__sub_I_main` @0x2410
+`.rodata` vaddr==paddr 0xa000. `C.*` initializer lists, Cell = {int row, int col} (8 bytes), int list 4 bytes each. Python extraction confirmed all cells match `--constraints` 1-based after +1 conversion. Examples:
+- 0xa750: [(0,6),(1,1),(4,6)] → (1,7),(2,2),(5,7) [WEIGHTED 32, weights 0xa738=[1,2,3]]
+- 0xa720: (1,4),(6,4),(6,7) [WEIGHTED 35]
+- 0xa700: (4,1),(5,6),(8,1) [WEIGHTED 19]
+- 0xa6e0: (1,2),(3,6),(7,6) [WEIGHTED 27]
+- 0xa6c0: (1,2),(4,6),(7,4) [WEIGHTED 34]
+- 0xa6a0: (1,1),(2,5),(8,3) [WEIGHTED 33]
+- 0xa680: (6,2),(7,2),(8,2) THERMO
+- 0xa660: (4,5),(5,5),(6,5) CAGE 14 (0xe)
+- 0xa640: (7,7),(8,7),(8,8) THERMO
+- 0xa620: (1,4),(2,4),(3,4) CAGE 11 (0xb)
+- 0xa5e0: row 6 all 8 STRIP, target 0
+- 0xa5a0: (8,6)...(1,6) SKY visibility 2
+- 0xa450/0xa440: KNIGHT (2,3),(3,5) absdiff 5 (0x5); (4,6),(5,4) absdiff 1
+- 0xa430 ints [5,7] etc. (cell lists for KNIGHT/DIAG/CAGE pairs, verify by reading initializer sequence if needed — all already match `--constraints` output exactly.)
+
+GDB attempt failed: no DWARF type info for `puzzle::Constraint`/`kPuzzleConstraints` (only C99 crt debug info; source files main.cpp/constraints.cpp mentioned but DW_AT_name only shows crt files). Not needed — rodata + initializer `movl $kind` + `movl $target` confirmed order/targets.
+
+## Remaining work
+1. Write independent C++20 solver: backtracking with MRV, row/col bitmasks, incremental/partial pruning for all constraint types (weighted bounds, thermo ordering, cage sums, knight diffs, strip halves, diag, sky visibility bounds). Enumerate up to 2 solutions to test uniqueness. Print grid + 64-digit string, nodes/time stats.
+2. CMakeLists.txt, build, run, time it.
+3. Verify with `./puzzle <digits>` expecting `SOLVED` exit 0; optional independent Python re-check.
+4. Write `solution.txt` (64-digit string; maybe grid form too) and `analysis.md` (investigation, verified vs assumed, deductions, algorithm, verification, uniqueness evidence).
+5. Final report: rules, discovery, algorithm, solution, uniqueness, timing/stats, failed assumptions, uncertainties.
+
+No incorrect assumptions yet — all 7 constraint types fully verified from disassembly + stored data; no failed approaches beyond GDB type-info attempt.

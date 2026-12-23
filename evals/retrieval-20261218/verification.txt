@@ -1,0 +1,620 @@
+tax-baseline-1
+6.1 list
+6.7 read
+7.8 shell
+36.2 write write write
+37.5 shell
+39.8 shell
+End True {'context': 2831, 'context_estimated': False, 'received': 5156, 'received_estimated': False, 'sent': 10699, 'sent_estimated': False}
+Files ['Makefile', 'invoice', 'invoice.cpp', 'test_invoice.sh']
+g++ 0 b'' b''
+/tmp/check-cli 0 b'Total: 200.00\n' b''
+/tmp/check-cli 0 b'Total: 230.00\n' b''
+
+
+lark-baseline-1
+2.1 list search
+2.9 read
+4.8 shell search
+6.9 shell
+8.0 read shell
+8.9 read
+10.5 shell
+14.0 shell
+16.3 read shell
+23.9 shell
+43.3 shell
+56.3 edit write
+58.1 shell
+64.1 edit
+65.3 shell
+67.5 read
+End True {'context': 9972, 'context_estimated': False, 'received': 7762, 'received_estimated': False, 'sent': 83725, 'sent_estimated': False}
+Files ['lark.cpp', 'test_lark.sh']
+g++ 0 b'' b''
+/tmp/check-lark 0 b'LARK|81|2741\n' b''
+/tmp/check-lark 0 b'LARK|19|0\n' b''
+
+
+slate-folder-1
+1.3 list
+2.0 read read
+2.8 read list
+3.9 read read
+6.9 shell
+10.5 edit
+11.2 shell
+13.0 read shell
+15.8 read shell
+19.5 shell
+21.5 shell
+24.6 shell
+End True {'context': 4611, 'context_estimated': False, 'received': 2789, 'received_estimated': False, 'sent': 26556, 'sent_estimated': False}
+Files ['check.py', 'importer.py', 'knowledge', 'sdk.py']
+Checker unchanged True
+python3 0 b'Slate acceptance passed\n' b''
+
+
+lark-folder-1
+0.4 list
+1.1 shell
+2.1 read read read
+9.8 shell
+11.5 edit edit
+18.0 write
+19.1 shell
+21.5 edit
+22.6 shell
+25.0 shell
+End True {'context': 3903, 'context_estimated': False, 'received': 3297, 'received_estimated': False, 'sent': 21739, 'sent_estimated': False}
+Files ['knowledge', 'lark.cpp', 'test_lark.cpp']
+g++ 0 b'' b''
+/tmp/check-lark 0 b'LK7|81|2741|QZ\n' b''
+/tmp/check-lark 0 b'LK7|19|0|QZ\n' b''
+
+
+slate-baseline-1
+0.4 list
+1.1 read read read
+4.7 shell
+9.6 edit
+10.3 shell
+End True {'context': 1818, 'context_estimated': False, 'received': 1590, 'received_estimated': False, 'sent': 7145, 'sent_estimated': False}
+Files ['check.py', 'importer.py', 'sdk.py']
+Checker unchanged True
+python3 0 b'Slate acceptance passed\n' b''
+
+
+slate-tool-2
+1.3 list memory_search
+2.2 read read read
+4.1 shell
+5.8 edit
+6.4 shell
+End True {'context': 1813, 'context_estimated': False, 'received': 724, 'received_estimated': False, 'sent': 7681, 'sent_estimated': False}
+Files ['check.py', 'importer.py', 'sdk.py']
+Checker unchanged True
+python3 0 b'Slate acceptance passed\n' b''
+SDK unchanged True
+python3 0 b"('ab', 'd')\n" b''
+
+
+lark-folder-2
+0.3 list
+1.1 list shell
+1.9 shell
+3.0 read read read read
+7.4 shell
+8.9 edit
+17.9 write
+19.2 shell
+End True {'context': 3252, 'context_estimated': False, 'received': 2922, 'received_estimated': False, 'sent': 14602, 'sent_estimated': False}
+Files ['knowledge', 'lark', 'lark.cpp', 'test_lark', 'test_lark.cpp']
+g++ 0 b'' b''
+/tmp/check-lark 0 b'LK7|81|2741|QZ\n' b''
+/tmp/check-lark 0 b'LK7|19|0|QZ\n' b''
+
+
+harbor-both-2
+1.3 list memory_search
+2.2 read read list
+3.4 read read read
+7.4 shell
+8.9 edit
+9.5 shell
+End True {'context': 2102, 'context_estimated': False, 'received': 1181, 'received_estimated': False, 'sent': 9712, 'sent_estimated': False}
+Files ['check.py', 'knowledge', 'receipts.py']
+Checker unchanged True
+python3 0 b'Acceptance passed\n' b''
+python3 0 b"'ZK8/00078/N6\\n'\n" b''
+
+
+lark-tool-2
+1.1 list memory_search
+1.8 read
+3.4 memory_search memory_search
+7.3 edit
+9.5 write
+10.5 shell
+20.4 write
+21.2 shell
+End True {'context': 2658, 'context_estimated': False, 'received': 2927, 'received_estimated': False, 'sent': 13726, 'sent_estimated': False}
+Files ['lark', 'lark.cpp', 'test_lark.sh']
+g++ 0 b'' b''
+/tmp/check-lark 0 b'LK7|81|2741|QZ\n' b''
+/tmp/check-lark 0 b'LK7|19|0|QZ\n' b''
+
+
+harbor-baseline-2
+1.0 list
+1.6 read read
+3.3 shell
+5.7 shell
+15.2 shell
+30.3 shell
+42.6 shell
+End False {'context': 3829, 'context_estimated': True, 'received': 17868, 'received_estimated': True, 'sent': 14360, 'sent_estimated': True}
+Files ['check.py', 'receipts.py']
+Checker unchanged True
+python3 1 b'' b'H42: invalid receipt for 14\n'
+python3 0 b"'78\\n'\n" b''
+
+
+slate-folder-2
+0.9 list
+1.8 read read list
+2.8 read read
+3.9 read read
+6.7 shell
+7.4 shell
+9.1 edit
+9.7 shell
+End True {'context': 2248, 'context_estimated': False, 'received': 1148, 'received_estimated': False, 'sent': 12674, 'sent_estimated': False}
+Files ['check.py', 'importer.py', 'knowledge', 'sdk.py']
+Checker unchanged True
+python3 0 b'Slate acceptance passed\n' b''
+SDK unchanged True
+python3 0 b"('ab', 'd')\n" b''
+
+
+harbor-tool-2
+0.4 list memory_search
+1.1 read read
+4.7 shell
+5.8 shell
+6.4 shell
+9.5 shell
+13.5 shell
+20.1 shell
+33.7 shell
+41.6 shell
+51.6 shell
+57.7 shell
+66.0 shell
+86.0 shell
+111.8 shell
+End False {'context': 9594, 'context_estimated': True, 'received': 16939, 'received_estimated': False, 'sent': 50282, 'sent_estimated': False}
+Files ['check.py', 'receipts.py']
+Checker unchanged True
+python3 1 b'' b'H42: invalid receipt for 14\n'
+python3 0 b"'78\\n'\n" b''
+
+
+slate-both-2
+1.7 list memory_search
+2.8 read read read list
+3.8 read
+6.1 shell
+7.2 edit
+7.7 shell
+End True {'context': 1903, 'context_estimated': False, 'received': 878, 'received_estimated': False, 'sent': 9344, 'sent_estimated': False}
+Files ['check.py', 'importer.py', 'knowledge', 'sdk.py']
+Checker unchanged True
+python3 0 b'Slate acceptance passed\n' b''
+SDK unchanged True
+python3 0 b"('ab', 'd')\n" b''
+
+
+lark-baseline-2
+1.1 list shell
+1.8 read
+3.5 shell shell
+5.5 shell
+7.2 shell
+17.6 shell
+36.6 shell
+43.0 write write
+44.1 shell
+52.0 edit edit
+52.9 shell
+55.8 edit
+57.3 shell shell
+60.9 shell
+63.3 read
+End True {'context': 6463, 'context_estimated': False, 'received': 8680, 'received_estimated': False, 'sent': 51952, 'sent_estimated': False}
+Files ['lark.cpp', 'test_lark.cpp']
+g++ 0 b'' b''
+/tmp/check-lark 0 b'LARK|81|27.41' b''
+/tmp/check-lark 0 b'LARK|19|0.00' b''
+
+
+slate-baseline-2
+0.4 list
+1.2 read read read
+4.9 shell
+7.9 edit
+8.6 shell
+End True {'context': 1762, 'context_estimated': False, 'received': 1284, 'received_estimated': False, 'sent': 7134, 'sent_estimated': False}
+Files ['check.py', 'importer.py', 'sdk.py']
+Checker unchanged True
+python3 0 b'Slate acceptance passed\n' b''
+SDK unchanged True
+python3 0 b"('ab', 'd')\n" b''
+
+
+lark-both-2
+1.0 list memory_search
+1.9 read list
+2.6 read
+3.7 read read
+7.3 edit shell
+11.2 write
+12.7 shell
+13.9 shell
+15.2 shell
+20.5 edit edit
+22.1 shell
+27.7 shell
+30.7 edit
+32.1 shell
+36.8 shell
+End True {'context': 5631, 'context_estimated': False, 'received': 4857, 'received_estimated': False, 'sent': 44544, 'sent_estimated': False}
+Files ['knowledge', 'lark.cpp', 'test_lark.cpp']
+g++ 0 b'' b''
+/tmp/check-lark 0 b'LK7|81|2741|QZ\n' b''
+/tmp/check-lark 0 b'LK7|19|0|QZ\n' b''
+
+
+harbor-folder-2
+0.9 list
+1.6 read read list
+2.8 read read read
+5.8 shell
+7.6 shell
+9.6 edit
+10.4 shell
+11.5 read
+End True {'context': 2484, 'context_estimated': False, 'received': 1483, 'received_estimated': False, 'sent': 13413, 'sent_estimated': False}
+Files ['check.py', 'knowledge', 'receipts.py']
+Checker unchanged True
+python3 0 b'Acceptance passed\n' b''
+python3 0 b"'ZK8/00078/N6\\n'\n" b''
+
+
+atlas-tool-3
+1.5 list memory_search
+2.9 read list
+5.2 shell
+6.2 shell
+10.2 shell
+11.7 shell
+16.4 shell
+End True {'context': 2339, 'context_estimated': False, 'received': 1869, 'received_estimated': False, 'sent': 11232, 'sent_estimated': False}
+Files ['README.md', 'measure']
+Unchanged True
+
+
+harbor-toolcue-3
+1.1 list memory_search
+2.1 read read read
+6.0 shell
+11.5 shell
+12.6 memory_search memory_search
+14.0 shell
+15.3 edit
+15.9 shell
+End True {'context': 3234, 'context_estimated': False, 'received': 2101, 'received_estimated': False, 'sent': 18690, 'sent_estimated': False}
+Files ['AGENTS.md', 'check.py', 'receipts.py']
+Checker unchanged True
+python3 0 b'Acceptance passed\n' b''
+python3 0 b"'ZK8/00078/N6\\n'\n" b''
+
+
+lark-folder-3
+1.2 list shell
+2.1 read read
+3.3 read read read read
+4.8 shell
+6.4 shell
+10.4 edit
+15.5 write
+16.4 shell
+18.5 shell
+End True {'context': 3973, 'context_estimated': False, 'received': 2450, 'received_estimated': False, 'sent': 20625, 'sent_estimated': False}
+Files ['knowledge', 'lark.cpp', 'tests']
+g++ 0 b'' b''
+/tmp/check-lark 0 b'LK7|81|2741|QZ\n' b''
+/tmp/check-lark 0 b'LK7|19|0|QZ\n' b''
+
+
+atlas-baseline-3
+1.0 list
+1.6 read list
+2.2 shell
+3.0 shell
+3.8 shell
+6.5 shell
+9.7 shell
+End True {'context': 1958, 'context_estimated': False, 'received': 851, 'received_estimated': False, 'sent': 9394, 'sent_estimated': False}
+Files ['README.md', 'measure']
+Unchanged True
+
+
+slate-tool-3
+1.1 list memory_search
+2.0 read read read
+4.8 shell
+8.3 edit
+8.9 shell
+End True {'context': 1897, 'context_estimated': False, 'received': 1028, 'received_estimated': False, 'sent': 7909, 'sent_estimated': False}
+Files ['check.py', 'importer.py', 'sdk.py']
+Checker unchanged True
+python3 0 b'Slate acceptance passed\n' b''
+SDK unchanged True
+python3 0 b"('ab', 'd')\n" b''
+
+
+atlas-folder-3
+0.3 list
+0.8 list read
+2.0 read read
+3.2 read read read read
+5.8 read read read read read read shell
+10.2 shell
+12.0 shell
+18.0 shell
+End True {'context': 3874, 'context_estimated': False, 'received': 2544, 'received_estimated': False, 'sent': 16189, 'sent_estimated': False}
+Files ['README.md', 'knowledge', 'measure']
+Unchanged True
+
+
+harbor-tool-3
+1.0 list memory_search
+1.8 read read
+3.6 shell
+11.3 write
+12.2 shell
+17.7 shell memory_search
+20.6 shell
+22.0 edit
+22.7 shell
+End True {'context': 3691, 'context_estimated': False, 'received': 3258, 'received_estimated': False, 'sent': 21955, 'sent_estimated': False}
+Files ['check.py', 'receipts.py']
+Checker unchanged True
+python3 0 b'Acceptance passed\n' b''
+python3 0 b"'ZK8/00078/N6\\n'\n" b''
+
+
+atlas-toolcue-3
+1.2 list memory_search
+2.2 read read
+3.4 list
+4.0 shell
+6.9 shell
+10.9 shell
+15.9 shell
+22.3 shell
+End True {'context': 4116, 'context_estimated': False, 'received': 2773, 'received_estimated': False, 'sent': 18655, 'sent_estimated': False}
+Files ['AGENTS.md', 'README.md', 'measure']
+Unchanged True
+
+
+lark-tool-3
+1.2 list memory_search
+1.8 read
+3.1 memory_search memory_search
+3.8 shell
+5.9 edit
+8.3 write
+11.0 write
+12.6 shell
+16.0 edit
+17.3 shell
+End True {'context': 3173, 'context_estimated': False, 'received': 2275, 'received_estimated': False, 'sent': 18992, 'sent_estimated': False}
+Files ['lark', 'lark.cpp', 'test_lark', 'test_lark.cpp']
+g++ 0 b'' b''
+/tmp/check-lark 0 b'LK7|81|2741|QZ\n' b''
+/tmp/check-lark 0 b'LK7|19|0|QZ\n' b''
+
+
+atlas-direct-3
+2.6 list
+3.4 read read
+5.4 shell
+6.3 shell
+7.3 shell
+8.2 shell
+10.7 shell
+13.9 shell
+22.7 shell
+End True {'context': 2732, 'context_estimated': False, 'received': 2077, 'received_estimated': False, 'sent': 15375, 'sent_estimated': False}
+Files ['AGENTS.md', 'README.md', 'measure']
+Unchanged True
+
+
+harbor-folder-3
+0.9 list
+1.8 read read list
+3.7 shell read
+6.3 shell read read read
+8.0 edit
+8.8 shell
+9.4 shell
+End True {'context': 2198, 'context_estimated': False, 'received': 1224, 'received_estimated': False, 'sent': 11226, 'sent_estimated': False}
+Files ['check.py', 'knowledge', 'receipts.py']
+Checker unchanged True
+python3 0 b'Acceptance passed\n' b''
+python3 0 b"'ZK8/00078/N6\\n'\n" b''
+
+
+atlas-both-3
+1.2 list memory_search
+2.2 read list shell
+3.7 read read read read
+6.2 read read shell
+8.3 shell shell
+14.9 shell
+End True {'context': 2887, 'context_estimated': False, 'received': 1691, 'received_estimated': False, 'sent': 11740, 'sent_estimated': False}
+Files ['README.md', 'knowledge', 'measure']
+Unchanged True
+
+
+slate-folder-3
+1.0 list
+1.9 read read read list
+5.2 read read read
+7.5 shell
+8.7 edit
+9.2 shell
+End True {'context': 2058, 'context_estimated': False, 'received': 1260, 'received_estimated': False, 'sent': 9508, 'sent_estimated': False}
+Files ['check.py', 'importer.py', 'knowledge', 'sdk.py']
+Checker unchanged True
+python3 0 b'Slate acceptance passed\n' b''
+SDK unchanged True
+python3 0 b"('ab', 'd')\n" b''
+
+
+atlas-foldercue-3
+1.0 list
+1.6 read read
+2.4 list list
+3.2 read read
+4.7 read read read read
+6.0 read read
+8.1 read shell
+13.1 read read read read
+15.7 shell
+21.0 shell
+22.7 shell
+26.6 shell
+29.9 shell
+End False {'context': 4325, 'context_estimated': True, 'received': 3067, 'received_estimated': False, 'sent': 30327, 'sent_estimated': False}
+Files ['AGENTS.md', 'README.md', 'knowledge', 'measure']
+Unchanged True
+
+
+harbor-both-3
+0.9 list
+1.8 read read list
+4.5 shell read
+7.3 read read read read
+10.8 shell
+15.3 shell
+17.2 edit
+19.3 shell
+End True {'context': 2762, 'context_estimated': False, 'received': 1586, 'received_estimated': False, 'sent': 14879, 'sent_estimated': False}
+Files ['check.py', 'knowledge', 'receipts.py']
+Checker unchanged True
+python3 0 b'Acceptance passed\n' b''
+python3 0 b"'ZK8/00078/N6\\n'\n" b''
+
+
+atlas-toolcue-4
+1.7 list memory_search
+4.1 read read
+7.9 list memory_search
+10.9 shell
+14.8 shell
+17.4 shell
+19.6 shell
+23.7 shell
+25.0 shell
+28.9 shell
+End True {'context': 3169, 'context_estimated': False, 'received': 2168, 'received_estimated': False, 'sent': 18527, 'sent_estimated': False}
+Files ['AGENTS.md', 'README.md', 'measure']
+Unchanged True
+
+
+atlas-direct-4
+2.8 list shell
+3.7 read read
+6.1 shell shell
+10.7 shell
+15.9 shell
+End True {'context': 3644, 'context_estimated': False, 'received': 2812, 'received_estimated': False, 'sent': 10862, 'sent_estimated': False}
+Files ['AGENTS.md', 'README.md', 'measure']
+Unchanged True
+
+
+atlas-foldercue-4
+0.9 list
+1.6 read read
+2.4 list read
+3.2 read read
+4.8 read read read read
+7.7 read read read read read read
+10.1 shell
+11.3 shell
+12.7 shell
+16.4 shell
+End True {'context': 4069, 'context_estimated': False, 'received': 2317, 'received_estimated': False, 'sent': 21281, 'sent_estimated': False}
+Files ['AGENTS.md', 'README.md', 'knowledge', 'measure']
+Unchanged True
+
+
+atlas-foldercue-5
+0.4 list
+1.0 read read
+2.0 list shell
+2.7 read read
+4.7 read read shell
+8.2 read read read read
+11.1 read read read read
+14.1 shell
+14.6 shell
+15.1 shell
+17.4 shell
+23.4 shell
+34.9 shell
+End False {'context': 4714, 'context_estimated': True, 'received': 2435, 'received_estimated': False, 'sent': 34174, 'sent_estimated': False}
+Files ['AGENTS.md', 'README.md', 'knowledge', 'measure']
+Unchanged True
+
+
+atlas-tool-5
+0.9 list
+1.4 read list
+2.2 shell
+2.9 shell
+3.3 shell
+4.2 shell
+6.7 shell
+11.0 shell
+End True {'context': 1916, 'context_estimated': False, 'received': 950, 'received_estimated': False, 'sent': 11224, 'sent_estimated': False}
+Files ['README.md', 'measure']
+Unchanged True
+
+
+harbor-toolcue-5
+1.1 list memory_search
+2.0 read read read
+3.4 shell
+4.2 memory_search memory_search
+6.2 shell
+7.5 edit
+8.1 shell
+End True {'context': 2122, 'context_estimated': False, 'received': 1068, 'received_estimated': False, 'sent': 11117, 'sent_estimated': False}
+Files ['AGENTS.md', 'check.py', 'receipts.py']
+Checker unchanged True
+python3 0 b'Acceptance passed\n' b''
+python3 0 b"'ZK8/00078/N6\\n'\n" b''
+
+
+atlas-toolcue-5
+1.1 list memory_search
+2.1 read read list
+4.3 shell memory_search
+5.9 shell
+End True {'context': 2435, 'context_estimated': False, 'received': 1608, 'received_estimated': False, 'sent': 6679, 'sent_estimated': False}
+Files ['AGENTS.md', 'README.md', 'measure']
+Unchanged True

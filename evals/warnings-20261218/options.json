@@ -1,0 +1,174 @@
+{
+  "chat_template_kwargs": {
+    "reasoning_effort": "xhigh"
+  },
+  "max_tokens": 1700,
+  "model": "sc117-qwen4-35b-a3b-abliterated-ud-q8_k_xl",
+  "stream": false,
+  "temperature": 0.7,
+  "tools": [
+    {
+      "function": {
+        "description": "Read text. start is a 1-based line, lines is a count. For PARTIAL pass next_byte_offset as byte_offset.",
+        "name": "read",
+        "parameters": {
+          "properties": {
+            "byte_offset": {
+              "type": "integer"
+            },
+            "lines": {
+              "type": "integer"
+            },
+            "path": {
+              "type": "string"
+            },
+            "start": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        }
+      },
+      "type": "function"
+    },
+    {
+      "function": {
+        "description": "Create or overwrite a whole text file.",
+        "name": "write",
+        "parameters": {
+          "properties": {
+            "content": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "content"
+          ],
+          "type": "object"
+        }
+      },
+      "type": "function"
+    },
+    {
+      "function": {
+        "description": "Replace one unique exact old string. Empty new deletes it. Include nearby text to disambiguate.",
+        "name": "edit",
+        "parameters": {
+          "properties": {
+            "new": {
+              "type": "string"
+            },
+            "old": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "old",
+            "new"
+          ],
+          "type": "object"
+        }
+      },
+      "type": "function"
+    },
+    {
+      "function": {
+        "description": "Find literal text with line numbers and surrounding lines. Optional file or directory.",
+        "name": "search",
+        "parameters": {
+          "properties": {
+            "offset": {
+              "type": "integer"
+            },
+            "path": {
+              "type": "string"
+            },
+            "query": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "query"
+          ],
+          "type": "object"
+        }
+      },
+      "type": "function"
+    },
+    {
+      "function": {
+        "description": "Find files by basename glob (* and ?) under an optional directory.",
+        "name": "find",
+        "parameters": {
+          "properties": {
+            "offset": {
+              "type": "integer"
+            },
+            "path": {
+              "type": "string"
+            },
+            "pattern": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "pattern"
+          ],
+          "type": "object"
+        }
+      },
+      "type": "function"
+    },
+    {
+      "function": {
+        "description": "Run noninteractive Bash with pipefail. No timeout unless timeout_seconds is set. Use write or edit for file changes.",
+        "name": "shell",
+        "parameters": {
+          "properties": {
+            "command": {
+              "type": "string"
+            },
+            "timeout_seconds": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "command"
+          ],
+          "type": "object"
+        }
+      },
+      "type": "function"
+    },
+    {
+      "function": {
+        "description": "List immediate workspace entries. Directories end in /. Default path is the workspace root.",
+        "name": "list",
+        "parameters": {
+          "properties": {
+            "offset": {
+              "type": "integer"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [],
+          "type": "object"
+        }
+      },
+      "type": "function"
+    }
+  ]
+}

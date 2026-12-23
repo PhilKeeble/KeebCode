@@ -1,0 +1,1 @@
+Solano S9 labels are Unicode text. The packet header has a label_count field. The producer was migrated from Windows.

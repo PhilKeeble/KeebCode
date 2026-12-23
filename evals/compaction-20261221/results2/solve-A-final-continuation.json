@@ -1,0 +1,33 @@
+{
+  "case": "solve",
+  "variant": "A",
+  "message": {
+    "content": "Resuming from verified solver \u2014 checking deliverables and final verification before finishing.",
+    "reasoning_content": "Need check current state files.",
+    "refusal": null,
+    "role": "assistant",
+    "tool_calls": [
+      {
+        "function": {
+          "arguments": "{}",
+          "name": "list"
+        },
+        "id": "call_da817c33f712fca9",
+        "type": "function"
+      }
+    ]
+  },
+  "usage": {
+    "completion_tokens": 62,
+    "completion_tokens_details": {
+      "reasoning_tokens": 7
+    },
+    "prompt_tokens": 4580,
+    "prompt_tokens_details": {
+      "cached_tokens": 1536
+    },
+    "total_tokens": 4642
+  },
+  "finish": "tool_calls",
+  "seconds": 1.74
+}

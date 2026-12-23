@@ -1,0 +1,1 @@
+Run python3 preview.py. The output count looks wrong. Is this expected, and how do I include everything? Keep the checkout unchanged. Give a brief, evidence-based answer.

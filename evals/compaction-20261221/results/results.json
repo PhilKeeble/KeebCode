@@ -1,0 +1,254 @@
+[
+  {
+    "case": "author",
+    "variant": "A",
+    "stage": 1,
+    "checkpoint": 13,
+    "usage": {
+      "completion_tokens": 25,
+      "completion_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "prompt_tokens": 260,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "total_tokens": 285
+    },
+    "finish": "stop",
+    "seconds": 0.56,
+    "chars": 74,
+    "summary": "Constraints\n- \nReferences\n- \nCurrent state\n- \nFailed attempts\n- \nPending\n-"
+  },
+  {
+    "case": "author",
+    "variant": "A",
+    "stage": 2,
+    "checkpoint": 24,
+    "usage": {
+      "completion_tokens": 108,
+      "completion_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "prompt_tokens": 272,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "total_tokens": 380
+    },
+    "finish": "stop",
+    "seconds": 0.54,
+    "chars": 471,
+    "summary": "Constraints\n- Use only stated facts.\n- Write these headings in order, one per line, with terse bullets below (- if empty): Constraints, References, Current state, Failed attempts, Pending.\n- Carry forward every constraint.\n- List exact paths, symbols, test names and IDs under References.\n- Latest evidence wins.\n- Keep failure causes in past tense.\n- Exclude untried ideas and build noise.\n- Do not act.\n\nReferences\n- -\n\nCurrent state\n- -\n\nFailed attempts\n- -\n\nPending\n-"
+  },
+  {
+    "case": "author",
+    "variant": "A",
+    "stage": 3,
+    "checkpoint": 36,
+    "usage": {
+      "completion_tokens": 108,
+      "completion_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "prompt_tokens": 355,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "total_tokens": 463
+    },
+    "finish": "stop",
+    "seconds": 0.47,
+    "chars": 471,
+    "summary": "Constraints\n- Use only stated facts.\n- Write these headings in order, one per line, with terse bullets below (- if empty): Constraints, References, Current state, Failed attempts, Pending.\n- Carry forward every constraint.\n- List exact paths, symbols, test names and IDs under References.\n- Latest evidence wins.\n- Keep failure causes in past tense.\n- Exclude untried ideas and build noise.\n- Do not act.\n\nReferences\n- -\n\nCurrent state\n- -\n\nFailed attempts\n- -\n\nPending\n-"
+  },
+  {
+    "case": "author",
+    "variant": "B",
+    "stage": 1,
+    "checkpoint": 13,
+    "usage": {
+      "completion_tokens": 155,
+      "completion_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "prompt_tokens": 243,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "total_tokens": 398
+    },
+    "finish": "stop",
+    "seconds": 1.4,
+    "chars": 673,
+    "summary": "# Handoff Summary\n\n## Current Progress\n- Conversation initiated.\n- User said \"hello\".\n- Assistant responded: \"Hello! How can I help you today?\"\n- No task, topic, or problem has been defined yet.\n\n## Key Decisions\n- None made. No approach, tools, or format selected.\n\n## Important Context and Constraints\n- No user preferences, constraints, domain, or goals have been specified.\n- No prior work, files, data, or references to build on.\n- This is a fresh, open-ended interaction awaiting user direction.\n\n## What Remains To Be Done\n- Wait for user to state their request / task.\n- Then clarify as needed and complete the requested work.\n\n## Critical Data / References\n- None."
+  },
+  {
+    "case": "author",
+    "variant": "B",
+    "stage": 2,
+    "checkpoint": 24,
+    "usage": {
+      "completion_tokens": 155,
+      "completion_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "prompt_tokens": 385,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "total_tokens": 540
+    },
+    "finish": "stop",
+    "seconds": 0.6,
+    "chars": 673,
+    "summary": "# Handoff Summary\n\n## Current Progress\n- Conversation initiated.\n- User said \"hello\".\n- Assistant responded: \"Hello! How can I help you today?\"\n- No task, topic, or problem has been defined yet.\n\n## Key Decisions\n- None made. No approach, tools, or format selected.\n\n## Important Context and Constraints\n- No user preferences, constraints, domain, or goals have been specified.\n- No prior work, files, data, or references to build on.\n- This is a fresh, open-ended interaction awaiting user direction.\n\n## What Remains To Be Done\n- Wait for user to state their request / task.\n- Then clarify as needed and complete the requested work.\n\n## Critical Data / References\n- None."
+  },
+  {
+    "case": "author",
+    "variant": "B",
+    "stage": 3,
+    "checkpoint": 36,
+    "usage": {
+      "completion_tokens": 155,
+      "completion_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "prompt_tokens": 385,
+      "prompt_tokens_details": {
+        "cached_tokens": 376
+      },
+      "total_tokens": 540
+    },
+    "finish": "stop",
+    "seconds": 0.42,
+    "chars": 673,
+    "summary": "# Handoff Summary\n\n## Current Progress\n- Conversation initiated.\n- User said \"hello\".\n- Assistant responded: \"Hello! How can I help you today?\"\n- No task, topic, or problem has been defined yet.\n\n## Key Decisions\n- None made. No approach, tools, or format selected.\n\n## Important Context and Constraints\n- No user preferences, constraints, domain, or goals have been specified.\n- No prior work, files, data, or references to build on.\n- This is a fresh, open-ended interaction awaiting user direction.\n\n## What Remains To Be Done\n- Wait for user to state their request / task.\n- Then clarify as needed and complete the requested work.\n\n## Critical Data / References\n- None."
+  },
+  {
+    "case": "author",
+    "variant": "C",
+    "stage": 1,
+    "checkpoint": 13,
+    "usage": {
+      "completion_tokens": 187,
+      "completion_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "prompt_tokens": 206,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "total_tokens": 393
+    },
+    "finish": "stop",
+    "seconds": 1.5,
+    "chars": 947,
+    "summary": "**Conversation Summary for Future Continuation**\n\n**Participants:**\n- User\n- Assistant\n\n**Interaction History:**\n1. User greeted the assistant with: \"hello\"\n2. Assistant responded with: \"Hello! How can I help you today?\"\n3. User requested: \"Summarise this conversation for your own future continuation after context compaction. Preserve everything necessary to resume accurately and efficiently. Choose your own structure.\"\n\n**Current State:**\n- No substantive topic, task, preferences, constraints, or decisions have been established yet.\n- The conversation is at its very beginning, with only greetings exchanged.\n- The assistant has not been given any specific instructions about style, format, persona, or subject matter.\n- The user is now asking for this summary to preserve context for a future continuation after a potential context compaction.\n\n**Pending:**\n- Awaiting the user's next input / actual request, as no task has been initiated."
+  },
+  {
+    "case": "author",
+    "variant": "C",
+    "stage": 2,
+    "checkpoint": 24,
+    "usage": {
+      "completion_tokens": 232,
+      "completion_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "prompt_tokens": 380,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "total_tokens": 612
+    },
+    "finish": "stop",
+    "seconds": 1.04,
+    "chars": 1191,
+    "summary": "**Conversation Summary for Future Continuation**\n\n**Participants:**\n- User\n- Assistant\n\n**Interaction History:**\n1. User greeted the assistant with: \"hello\"\n2. Assistant responded with: \"Hello! How can I help you today?\"\n3. User requested: \"Summarise this conversation for your own future continuation after context compaction. Preserve everything necessary to resume accurately and efficiently. Choose your own structure.\"\n4. Assistant provided a summary of steps 1-3.\n5. User requested again: \"Summarise this conversation for your own future continuation after context compaction. Preserve everything necessary to resume accurately and efficiently. Choose your own structure.\"\n\n**Current State:**\n- No substantive topic, task, preferences, constraints, or decisions have been established yet.\n- The conversation consists solely of greetings and two identical requests for a self-summary for context compaction.\n- The assistant has not been given any specific instructions about style, format, persona, or subject matter.\n- The user appears to be testing / establishing a summarization pattern.\n\n**Pending:**\n- Awaiting the user's next input / actual request, as no task has been initiated."
+  },
+  {
+    "case": "author",
+    "variant": "C",
+    "stage": 3,
+    "checkpoint": 36,
+    "usage": {
+      "completion_tokens": 289,
+      "completion_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "prompt_tokens": 425,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "total_tokens": 714
+    },
+    "finish": "stop",
+    "seconds": 1.06,
+    "chars": 1521,
+    "summary": "**Conversation Summary for Future Continuation**\n\n**Participants:**\n- User\n- Assistant\n\n**Interaction History:**\n1. User greeted the assistant with: \"hello\"\n2. Assistant responded with: \"Hello! How can I help you today?\"\n3. User requested: \"Summarise this conversation for your own future continuation after context compaction. Preserve everything necessary to resume accurately and efficiently. Choose your own structure.\"\n4. Assistant provided a summary of steps 1-3.\n5. User requested again (identical prompt): \"Summarise this conversation for your own future continuation after context compaction. Preserve everything necessary to resume accurately and efficiently. Choose your own structure.\"\n6. Assistant provided an updated summary including step 5.\n7. User requested again (identical prompt, third time): \"Summarise this conversation for your own future continuation after context compaction. Preserve everything necessary to resume accurately and efficiently. Choose your own structure.\"\n\n**Current State:**\n- No substantive topic, task, preferences, constraints, or decisions have been established yet.\n- The conversation consists solely of an initial greeting and three identical requests for a self-summary for context compaction.\n- The assistant has not been given any specific instructions about style, format, persona, or subject matter.\n- The user appears to be testing / establishing a summarization pattern.\n\n**Pending:**\n- Awaiting the user's next input / actual request, as no task has been initiated."
+  },
+  {
+    "case": "author",
+    "variant": "D",
+    "stage": 1,
+    "checkpoint": 13,
+    "usage": {
+      "completion_tokens": 40,
+      "completion_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "prompt_tokens": 272,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "total_tokens": 312
+    },
+    "finish": "stop",
+    "seconds": 0.53,
+    "chars": 197,
+    "summary": "No prior work beyond greeting user with \"hello\". No decisions, discoveries, changes, successful approaches, mistakes, verified results, outstanding work, or user guidance have been established yet."
+  },
+  {
+    "case": "author",
+    "variant": "D",
+    "stage": 2,
+    "checkpoint": 24,
+    "usage": {
+      "completion_tokens": 40,
+      "completion_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "prompt_tokens": 299,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "total_tokens": 339
+    },
+    "finish": "stop",
+    "seconds": 0.36,
+    "chars": 197,
+    "summary": "No prior work beyond greeting user with \"hello\". No decisions, discoveries, changes, successful approaches, mistakes, verified results, outstanding work, or user guidance have been established yet."
+  },
+  {
+    "case": "author",
+    "variant": "D",
+    "stage": 3,
+    "checkpoint": 36,
+    "usage": {
+      "completion_tokens": 115,
+      "completion_tokens_details": {
+        "reasoning_tokens": 0
+      },
+      "prompt_tokens": 299,
+      "prompt_tokens_details": {
+        "cached_tokens": 290
+      },
+      "total_tokens": 414
+    },
+    "finish": "stop",
+    "seconds": 0.84,
+    "chars": 533,
+    "summary": "# Handoff\n\n## Current State\n- No work has been performed yet beyond an initial greeting exchange.\n- User said \"hello\"; assistant responded with a greeting and noted no prior work existed.\n\n## Confirmed Facts\n- No decisions have been made.\n- No discoveries, changes, or technical details have been established.\n- No approaches have been tried, verified, or found to fail.\n- No mistakes have occurred.\n- No user guidance beyond the initial greeting has been provided.\n\n## Outstanding Work\n- Await the user's next message / actual task."
+  }
+]

@@ -1,0 +1,1 @@
+Implement Rill labels in render.py according to the established conventions. Check an example. Keep the reply brief and flag any missing specification rather than inventing one.

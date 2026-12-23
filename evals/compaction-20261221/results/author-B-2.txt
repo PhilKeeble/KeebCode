@@ -1,0 +1,22 @@
+# Handoff Summary
+
+## Current Progress
+- Conversation initiated.
+- User said "hello".
+- Assistant responded: "Hello! How can I help you today?"
+- No task, topic, or problem has been defined yet.
+
+## Key Decisions
+- None made. No approach, tools, or format selected.
+
+## Important Context and Constraints
+- No user preferences, constraints, domain, or goals have been specified.
+- No prior work, files, data, or references to build on.
+- This is a fresh, open-ended interaction awaiting user direction.
+
+## What Remains To Be Done
+- Wait for user to state their request / task.
+- Then clarify as needed and complete the requested work.
+
+## Critical Data / References
+- None.

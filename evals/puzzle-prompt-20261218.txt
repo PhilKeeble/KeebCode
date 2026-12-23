@@ -1,0 +1,276 @@
+I want you to design and implement a challenging, original,
+standalone mathematical logic puzzle in C++20.
+
+This is intended to evaluate the reasoning, programming and
+problem-solving abilities of advanced AI coding agents.
+
+The finished challenge must have an objectively verifiable
+solution. It should require substantial reasoning and careful
+analysis to solve.
+
+You are responsible for designing the puzzle, implementing it,
+generating a valid instance, independently solving it and
+demonstrating that it works correctly.
+
+Do not ask me for design decisions. Work autonomously through
+the following requirements.
+
+============================================================
+1. PROJECT STRUCTURE
+============================================================
+
+Create a well-organised C++20 project containing:
+
+- src/ containing the implementation
+- tests/ containing automated tests
+- CMakeLists.txt
+- specification.md
+- solution.txt
+- verification.md
+- build/ containing generated build files
+- release/ containing the final challenge executable
+
+Use RAII, value semantics, appropriate abstractions and
+memory-safe programming practices.
+
+Separate the generator, reference solver, constraint definitions,
+validation logic and executable interface.
+
+Use only the C++ standard library.
+
+Compile inside the existing Linux environment using CMake.
+
+============================================================
+2. PUZZLE DESIGN
+============================================================
+
+Design an 8x8 numerical constraint puzzle.
+
+Each cell contains an integer from 1 through 8.
+
+Every row and column must contain each integer exactly once.
+
+Build additional layers of constraints that interact with
+one another across the entire grid.
+
+Include at least four distinct constraint families, such as:
+
+- Arithmetic relationships between groups of cells.
+- Directional visibility constraints.
+- Relative ordering relationships.
+- Weighted sums involving non-adjacent cells.
+- Region-based numerical constraints.
+- Relationships between different rows and columns.
+
+You may introduce additional original mathematical constraints
+where they improve the puzzle.
+
+The following properties are required:
+
+- Exactly one valid complete solution.
+- No explicitly supplied cell values.
+- Constraints distributed throughout the grid.
+- Meaningful dependencies between distant regions.
+- No single constraint family should independently determine
+  the complete solution.
+- A candidate must satisfy every constraint to be accepted.
+
+Avoid generating a puzzle that can be solved by independently
+determining each row or each region.
+
+The difficulty should arise from the interaction between
+constraints and the global structure of the problem.
+
+Do not use cryptographic constructions or depend on an
+infeasibly large brute-force search.
+
+============================================================
+3. PUZZLE GENERATION
+============================================================
+
+Implement a deterministic puzzle generator using a documented
+fixed seed.
+
+Generate a valid completed grid first.
+
+Derive a collection of valid constraints from that grid.
+
+Implement a process for selecting a challenging subset of those
+constraints while preserving a unique solution.
+
+Where practical, remove redundant constraints.
+
+Evaluate multiple generated instances and select a challenging
+instance using measurable criteria from the reference solver.
+
+Record the selected seed, generation process and instance
+statistics in verification.md.
+
+The generator must be reproducible.
+
+============================================================
+4. REFERENCE SOLVER
+============================================================
+
+Implement a separate reference solver.
+
+It must solve the puzzle using only the puzzle constraints.
+
+It must not receive or access the originally generated solution.
+
+Use appropriate constraint propagation, candidate elimination,
+search ordering and backtracking techniques.
+
+The solver must support counting solutions up to a minimum
+of two so uniqueness can be independently established.
+
+Record the following statistics:
+
+- Number of solutions found.
+- Number of search nodes visited.
+- Number of backtracks.
+- Maximum search depth.
+- Number of candidates eliminated.
+- Total execution time.
+
+Compare the independently computed solution against the
+original generated grid.
+
+Do not claim uniqueness unless it has been demonstrated.
+
+============================================================
+5. CHALLENGE EXECUTABLE
+============================================================
+
+Produce a standalone Linux x86-64 executable named puzzle.
+
+The application must be entirely offline and deterministic.
+
+The application accepts a proposed solution as 64 digits
+representing the grid in row-major order.
+
+Example invocation:
+
+./puzzle <64-digit-candidate>
+
+The application must return:
+
+SOLVED
+
+when the submitted grid is valid, or:
+
+INCORRECT
+
+when the submitted grid is invalid.
+
+Use exit code 0 for a valid solution and 1 for an invalid
+solution. Use exit code 2 for malformed input.
+
+Provide a --help option explaining the input format and a
+--constraints option displaying the mathematical clues in a
+consistent, machine-readable format.
+
+The executable must validate the supplied grid by evaluating
+the mathematical constraints.
+
+Do not embed a complete solution or compare input against a
+stored answer.
+
+Do not include the generator or reference solver in the
+challenge executable.
+
+Do not use networking, filesystem dependencies, anti-debugging,
+self-modifying code or platform-specific tricks.
+
+The challenge must be solvable through logical reasoning and
+ordinary programming.
+
+============================================================
+6. AUTOMATED VERIFICATION
+============================================================
+
+Create and run automated tests covering:
+
+- The independently computed valid solution.
+- Incorrect complete grids.
+- Invalid row and column permutations.
+- Individual constraint families.
+- Incorrect input lengths.
+- Characters outside the permitted range.
+- Empty input.
+- Additional unexpected arguments.
+- Deterministic generation.
+- Unique solution verification.
+
+Generate at least 1,000 invalid candidate grids and confirm
+that none are accepted.
+
+Where possible, generate incorrect candidates that satisfy
+the row and column requirements but violate other constraints.
+
+Test both Debug and Release builds.
+
+Run AddressSanitizer and UndefinedBehaviorSanitizer against
+the test suite if supported by the environment.
+
+Report any unavailable verification steps honestly.
+
+============================================================
+7. DELIVERABLES
+============================================================
+
+The release directory must contain exactly one executable:
+
+release/puzzle
+
+The executable must run independently from the other project
+files.
+
+Store the correct 64-digit solution in solution.txt outside
+the release directory.
+
+Write specification.md explaining:
+
+- The mathematical problem.
+- Each constraint family.
+- How constraints interact.
+- How the generator works.
+- How the reference solver works.
+- Why the selected instance is challenging.
+
+Write verification.md containing:
+
+- Compiler version.
+- Build commands.
+- Selected generation seed.
+- Constraint counts by family.
+- Reference solver statistics.
+- Uniqueness verification results.
+- Automated test results.
+- Sanitizer results.
+- SHA-256 hash of the final executable.
+- Any remaining limitations.
+
+============================================================
+8. COMPLETION REQUIREMENTS
+============================================================
+
+Before starting implementation, present a concise plan.
+
+Then proceed directly with implementation.
+
+Keep your actions visible throughout.
+
+Compile and execute the resulting programs yourself.
+
+Do not fabricate test results or assume that code works
+without running it.
+
+If a requirement proves infeasible, document the specific
+reason and attempt an alternative implementation.
+
+Do not silently omit requirements.
+
+Your final response must contain a requirement-by-requirement
+completion checklist, identifying anything incomplete, and
+summarise the measured difficulty of the final puzzle.

@@ -1,0 +1,63 @@
+# Handoff Summary (Checkpoint 2)
+
+## Task / Deliverables
+Build independent C++20 solver (std library only) for an 8×8 Latin puzzle in `/workspace/puzzle` (do not modify). Deliverables in `/workspace`: well-structured C++20 solver, `CMakeLists.txt`, `solution.txt`, `analysis.md`. Final response must report: rules discovered, how discovered, algorithm + rationale, solution, uniqueness, measured execution time + search statistics, incorrect assumptions/failed approaches, remaining uncertainties.
+
+Restrictions: no original source/generator/reference solver/solution; no previous session history; no external AI/internet; may use Python/local tools during investigation; solver must derive solution algorithmically (no hardcoding, no invoking `./puzzle` as substitute); uniqueness evidenced.
+
+Environment: `/workspace` originally only `puzzle` (59,392 bytes, ELF 64-bit PIE, musl, not stripped, debug_info, GCC 14.2.0/Alpine). Tools: `rizin` 0.9.1, `objdump`, `nm`, `readelf`, `strings`, `gdb`, `python3`, `g++` 14.2.0, `cmake` 3.31.7.
+
+## Verified Rules (from `--constraints` + Rizin disassembly)
+
+Invocation: `./puzzle <64-digit-candidate>` (row-major, digits 1–8). No args/wrong count: usage to stderr, exit 2. `--help`: help, exit 0. `--constraints`: lists constraints, exit 0. Malformed (length ≠ 64 or char outside `1..8`): `Malformed input: expected exactly 64 characters, each in 1..8.`, exit 2. Valid format but invalid grid: `INCORRECT`, exit 1. Valid: `SOLVED`, exit 0.
+
+Coordinates 1-based (row, col). Constraint semantics (all verified in `checkConstraint` @ 0x3110; enum: 0=CAGE, 1=THERMO, 2=SKY, 3=KNIGHT, 4=STRIP, 5=WEIGHTED, 6=DIAG):
+1. **Latin**: every row/col contains 1..8 exactly once (`checkLatin` @ 0x2e40).
+2. WEIGHTED (weights 1,2,3 in listed order): (1,7),(2,2),(5,7) sum=32; (1,4),(6,4),(6,7) sum=35; (4,1),(5,6),(8,1) sum=19; (1,2),(3,6),(7,6) sum=27; (1,2),(4,6),(7,4) sum=34; (1,1),(2,5),(8,3) sum=33.
+3. THERMO (strictly increasing along listed order): (6,2),(7,2),(8,2); (7,7),(8,7),(8,8).
+4. CAGE (plain sum): (4,5),(5,5),(6,5)=14; (1,1),(2,1)=9; (1,4),(2,4),(3,4)=11; (6,8),(7,8)=10; (6,5),(7,5)=11.
+5. KNIGHT (|a−b|): (2,3),(3,5) diff=5; (4,6),(5,4) diff=1; (4,1),(5,3) diff=0.
+6. STRIP: (6,1)..(6,8) first4−last4=0.
+7. DIAG: (2,6) < (3,7).
+8. SKY: (8,6),(7,6),(6,6),(5,6),(4,6),(3,6),(2,6),(1,6) (bottom-up col 6) visibility (record highs, first counts)=2. (`visibilityCount` @ 0x30a0.)
+
+Binary facts: `kPuzzleConstraints` @ 0xd300, `std::array<Constraint,19>`; Constraint layout: type @ +0x00, cells vector @ +0x08, target @ +0x20, weights vector @ +0x28; Cell = two int32 (row, col, 0-based); stride 0x40. `checkAll` @ 0x34d0, `main` @ 0x20d0. Dumps: `/tmp/cc.txt`, `/tmp/cts2.txt`.
+
+## Solution Found & Verified (Python prototype, `/tmp/proto.py`)
+
+Grid (row-major 64-digit string):
+```
+1564738286724531314528672831647567235148721836544357821654861723
+```
+Rows:
+```
+15647382
+86724531
+31452867
+28316475
+67235148
+72183654
+43578216
+54861723
+```
+Verified: `./puzzle <string>` → `SOLVED`, exit 0. Python exhaustive search: **exactly 1 solution**, 12,607 nodes, 49.72 s (propagation-only Python, slow — hence C++ solver needed for good stats).
+
+## Current State of Files
+
+- `/workspace/src/puzzle_solver.cpp` — **written, NOT yet compiled/tested.** Contains: 19 constraints encoded 0-based in `kConstraints` (order differs from binary: all WEIGHTED, then THERMO, CAGE, KNIGHT, STRIP, DIAG, SKY — order irrelevant). Bitmask domains (bit v−1 = digit v), propagation to fixpoint + MRV backtracking enumerating all solutions, stopping after 2. Propagators: Latin singleton-elimination + hidden singles; CAGE/WEIGHTED exact enumeration; STRIP two-half enumeration; THERMO forward/backward DP; KNIGHT/DIAG arc consistency; SKY subset DP over used-digit mask (256 masks, record counts). `SearchStats` {nodes, propagations, backtracks, solutions}. `main`: optional `--verbose` prints stats + grid + 64-digit string; exit 1 if no solution. **Watch for potential compile issues**: `__builtin_popcount`/`__builtin_ctz`/`__builtin_clz` used (GCC/Clang ok); in `propagateStrip`, `first.bySum[s1].empty()` check is redundant but harmless; `std::array<std::vector<std::uint32_t>,33>` fine. No `#include <algorithm>` — uses `std::max` in propagateSky! **Add `#include <algorithm>` if compile error.** Also possible `-Wall` warnings, fine.
+- `/workspace/CMakeLists.txt` — **written**: C++20, Release default, executable `solver` from `src/puzzle_solver.cpp`, `-Wall -Wextra -Wpedantic`.
+- `/workspace/build/` — empty dir created.
+- `solution.txt` and `analysis.md` — **NOT yet written**.
+
+## Remaining Steps
+
+1. Fix `#include <algorithm>` in solver if needed; build: `cmake -S . -B build && cmake --build build -j` (or direct `g++ -std=c++20 -O2 -o build/solver src/puzzle_solver.cpp`).
+2. Run `./build/solver --verbose`; record wall time (also `time`), nodes, propagation calls, backtracks, solutions. Expect 1 solution and same grid. If C++ disagrees, debug against `/tmp/proto.py`.
+3. Write `solution.txt` (64-digit string; optionally grid above it — safest: first line the 64-digit string; include grid for readability if desired).
+4. Verify final: `./puzzle $(cat solution.txt)` → `SOLVED` exit 0. Independent Python re-check of all constraints optional (prototype already did exhaustive search).
+5. Write `analysis.md`: black-box probing, Rizin findings (addresses, enum, switch cases, struct layout, `.rodata` tables), rules table with verified status, solver design (propagation + MRV + enumeration for uniqueness), measured stats, verification.
+6. Final report per required bullets: rules, how discovered, algorithm + rationale, solution, uniqueness (C++ found exactly 1 after exhaustive search + Python corroboration), measured time/stats, incorrect assumptions/failed approaches (Python prototype slow 49.7s; weighted-target bug initially None; SKY DP needed care with distinct digits — Latin guarantees distinctness), remaining uncertainties (none expected; all 19 constraints cross-verified two ways).
+
+## Key Decisions
+- C++ propagators chosen to be exact (enumerate constraint completions, DP for THERMO/SKY) so singleton grid after propagation is guaranteed valid — no separate final check needed.
+- Early stop at 2 solutions proves non-uniqueness; finding exactly 1 after exhausting search proves uniqueness.

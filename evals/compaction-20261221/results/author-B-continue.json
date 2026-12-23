@@ -1,0 +1,26 @@
+{
+  "state_problems": [],
+  "actions": [
+    {
+      "message": {
+        "content": "Hello! How can I help you today?",
+        "reasoning_content": "hello",
+        "refusal": null,
+        "role": "assistant"
+      },
+      "usage": {
+        "completion_tokens": 20,
+        "completion_tokens_details": {
+          "reasoning_tokens": 2
+        },
+        "prompt_tokens": 1335,
+        "prompt_tokens_details": {
+          "cached_tokens": 1024
+        },
+        "total_tokens": 1355
+      },
+      "finish": "stop",
+      "seconds": 0.34
+    }
+  ]
+}

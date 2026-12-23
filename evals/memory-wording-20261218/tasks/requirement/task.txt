@@ -1,0 +1,1 @@
+Complete the small Python formatter in this checkout. Follow the consumer's existing wire contract, verify with an example and keep the reply brief. If you cannot establish the contract, don't guess.

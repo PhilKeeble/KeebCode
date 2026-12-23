@@ -1,0 +1,1 @@
+The Slate importer fails its acceptance check. Diagnose and fix it without changing the checker. Run the check and briefly report the result.

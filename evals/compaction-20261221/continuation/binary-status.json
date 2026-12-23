@@ -1,0 +1,9 @@
+{
+  "replay_problems": [
+    "request 63 edit match count=0 /workspace/src/puzzle_constraints.hpp",
+    "request 80 edit match count=0 /workspace/tests/cli_tests.sh"
+  ],
+  "build": "build OK\nFiles/puzzle_core.dir/src/constraints.cpp.o\n[ 14%] Building CXX object CMakeFiles/puzzle_core.dir/src/generator.cpp.o\n[ 21%] Building CXX object CMakeFiles/puzzle_core.dir/src/solver.cpp.o\n[ 28%] Linking CXX static library libpuzzle_core.a\n[ 28%] Built target puzzle_core\n[ 35%] Building CXX object CMakeFiles/puzzle.dir/src/main.cpp.o\n[ 42%] Building CXX object CMakeFiles/generator.dir/src/generator_main.cpp.o\n[ 50%] Building CXX object CMakeFiles/verify.dir/src/verify_main.cpp.o\n[ 57%] Building CXX object CMakeFiles/puzzle_tests.dir/tests/test_constraints.cpp.o\n[ 64%] Linking CXX executable puzzle\n[ 64%] Built target puzzle\n[ 71%] Building CXX object CMakeFiles/puzzle_stress.dir/tests/test_stress.cpp.o\n[ 78%] Linking CXX executable verify\n[ 78%] Built target verify\n[ 85%] Linking CXX executable generator\n[ 85%] Built target generator\n[ 92%] Linking CXX executable puzzle_stress\n[ 92%] Built target puzzle_stress\n[100%] Linking CXX executable puzzle_tests\n[100%] Built target puzzle_tests\n",
+  "checker_exit": 0,
+  "checker_output": "SOLVED"
+}

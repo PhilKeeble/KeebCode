@@ -1,0 +1,84 @@
+# Handoff Summary
+
+## Task
+Design and implement a challenging, original, standalone 8×8 numerical constraint puzzle in C++20. Latin square (digits 1–8; every row/column contains 1–8 exactly once, **no givens**) plus ≥4 interacting constraint families, exactly one solution, no embedded solution in challenge executable. Project at `/workspace`, CMake, C++ standard library only, deterministic/offline. User's original brief required a plan first, then implementation, then a final requirement-by-requirement checklist.
+
+## Environment
+- Alpine Linux 3.22, x86_64 (musl), g++ 14.2.0, CMake 3.31.7, Python 3.12.16, 4 cores, `sha256sum` available, **no git repo**
+- Working dir: `/workspace`
+- Release build in `/workspace/build` (g++ Release). Targets: `puzzle` (challenge exe), `generator`, `verify`, `puzzle_tests`, `puzzle_stress` (core lib `puzzle_core`).
+- **Debug build directory was deleted in final cleanup** (`build-debug` removed; rebuild with `cmake -S . -B build-debug -DCMAKE_BUILD_TYPE=Debug` if needed).
+
+## Design Decisions (in `src/constraints.hpp/.cpp`)
+Seven constraint families:
+- **CAGE**: 2–3 contiguous cells, target = sum
+- **THERMO**: chain (self-avoiding, cardinal steps, len 3–5) from bulb, strictly increasing in listed order
+- **SKY**: full row/column in viewing order, target = visibility (record highs) count
+- **KNIGHT**: knight-move pairs, target = |a−b|
+- **STRIP**: full row/column in natural order, target = sum(first 4) − sum(last 4)
+- **WEIGHTED**: 3 cells pairwise Chebyshev distance ≥ 3, weights {1,2,3} in listed order, target = weighted sum
+- **DIAG**: diagonally adjacent pairs, ordered smaller-first (strict inequality; pairs with equal values skipped in generation since Latin squares can have diagonal equals)
+
+Solver (`src/solver.hpp/.cpp`): bitmask domains (bits 0–7 = values 1–8), propagation = Latin unit/hidden singles + combo filtering for Cage/Knight/Weighted (precomputed satisfying combos) + pairwise inequality filtering for Thermo/Diag + permutation enumeration with caching for Sky/Strip lines; MRV search with constraint-degree tiebreak; counts solutions up to limit (2 for uniqueness); tracks nodes/backtracks/maxDepth/candidatesEliminated/elapsed. Deterministic. APIs use `std::span<const Constraint>` (checkAll, solve).
+
+Generator (`src/generator.hpp/.cpp`):
+- `randomLatin(rng)`: randomised MRV backtracking, shuffled value order
+- `candidateConstraints(solution)`: derives all constraints from solution (~16 000 pool)
+- `generate(seed, maxConstraints)`: shuffle pool; phase 1 adds until unique respecting per-family caps (doubling up to ×1024); phase 2 greedy minimisation (remove each once, keep iff uniqueness preserved). Final safety filter drops any kept constraint not holding on generated grid. **Note**: `maxConstraints` param marked `[[maybe_unused]]` in definition (last cosmetic edit); signature retained.
+- Default seed `20240917`, default `--max 26`; debug progress to stderr when env `PUZZLE_DEBUG` set.
+
+## FINAL INSTANCE — seed 2 (selected; all measurements below were actually run)
+- **Solution** (`solution.txt`): `1564738286724531314528672831647567235148721836544357821654861723`
+- **Constraints (19)**: CAGE=5, DIAG=1, KNIGHT=3, SKY=1, STRIP=1, THERMO=2, WEIGHTED=6
+- **Generator run**: `./build/generator --seed 2 --max 26 --header src/puzzle_constraints.hpp --text puzzle_constraints.txt --solution solution.txt` → generation_seconds≈1.7, **solutions=1, nodes=1477, backtracks=2245, max_depth=14, candidates_eliminated=72475, matches_generated=1**. Regeneration confirmed byte-identical (diff on header + solution).
+- **Seed survey**: seeds 1–80 all unique and matching; seed 2 chosen as hardest by node count (1477; next best seed 45: 1280) while using all 7 families.
+- Embedded clue table in `src/puzzle_constraints.hpp` uses `inline const std::array<Constraint, 19> kPuzzleConstraints` (NOT constexpr — `std::vector` fields break constexpr; fixed in both emitter `src/generator_main.cpp` and header).
+
+## Files
+```
+CMakeLists.txt              # puzzle_core lib; puzzle, generator, verify exes; puzzle_tests + puzzle_stress tests
+src/constraints.hpp/.cpp    # Family enum, Constraint struct, checkLatin/checkConstraint/checkAll, visibilityCount, constraintToString (1-based), constraintToCpp
+src/solver.hpp/.cpp         # propagation + backtracking solver
+src/generator.hpp/.cpp      # randomLatin, candidateConstraints, generate
+src/main.cpp                # challenge exe: --help, --constraints, <64-digit> -> SOLVED(0)/INCORRECT(1)/malformed(2); uses puzzle::kPuzzleConstraints
+src/generator_main.cpp      # --seed/--max/--header/--text/--solution; prints stats, writes files, verifies match
+src/verify_main.cpp         # reads solution.txt, solves from constraints alone, prints stats + family-alone diagnostics
+src/puzzle_constraints.hpp  # GENERATED seed-2 table (19 constraints)
+tests/test_constraints.cpp  # 62 checks: cyclic-grid unit tests, stored valid, uniqueness, minimality, family-alone, 448 single-cell mutations, 224 row-swaps, 200 row-permutations, determinism (seed 777)
+tests/test_stress.cpp       # 3 modes (random digits, random Latin, stored row permuted); args: seed count; expects 0 wrong accepted
+tests/cli_tests.sh          # Black-box CLI tests; cds to repo root itself; 1000 python-generated candidates; usage: sh tests/cli_tests.sh <puzzle-binary>
+solution.txt                # seed-2 solution above
+puzzle_constraints.txt      # seed-2 human-readable constraints
+specification.md            # complete (problem, families, generator, solver, difficulty, files)
+verification.md             # complete (environment, builds, seed, counts, solver stats, uniqueness, tests, sanitizers, SHA-256, limitations)
+release/puzzle              # ONLY file in release/; ELF 64-bit x86-64, 59 392 bytes, links only musl libc + libstdc++ + libgcc_s
+```
+
+## Verification results (all measured, run in final pass)
+- `./build/verify --solution solution.txt`: `solutions=1, nodes=1477, backtracks=2245, max_depth=14, candidates_eliminated=72475, solve_seconds≈0.06, matches_stored=1`, all 7 family-alone counts ≥2.
+- `./build/puzzle_tests`: `ALL PASS (62 checks)`
+- `./build/puzzle_stress 12345 1000`: `tested=1000 latin_candidates=333 wrong_accepted=0, STRESS PASS`
+- `sh tests/cli_tests.sh ./release/puzzle`: `CLI TESTS: ALL PASS` (valid→SOLVED/0; --help/--constraints; no args/short/63/65/digit 9/digit 0/letter/empty/extra arg→exit 2; all-ones/rows-only/descending/mutation→INCORRECT/1; 1000 random candidates none wrongly accepted). Same passed for Debug and Release.
+- `ctest --test-dir build`: 2/2 passed.
+- `release/puzzle` run from isolated `/tmp/isolated` (no project files): SOLVED, exit 0.
+- `strings release/puzzle | grep -F "$(cat solution.txt)"` → not found (no stored answer). No network/socket/fork/system calls.
+- **SHA-256 of release/puzzle: `eb4c30e05a5fa545f79a06cd24e5d069c418371bf88234050ca3229398e65c77`** (unchanged after final cosmetic `[[maybe_unused]]` rebuild — hash re-verified in final pass).
+- Build warnings: 0.
+
+## ASan/UBSan limitation (documented honestly)
+Alpine g++ 14.2 has **no libasan/libubsan runtime archives**; no clang, no valgrind; `apk add gcc-asan`/`g++-asan` → no such package. `-fsanitize=address,undefined` fails at link (`cannot find -lasan`). `build-asan` dir removed after failure. Mitigations: value semantics/RAII, `std::array` grids, warning-free Debug build, exhaustive mutation tests.
+
+## Status: TASK COMPLETE
+All work done; docs written with measured numbers; final answer delivered to user with requirement-by-requirement checklist (all ✅ except ASan/UBSan ⚠️ unavailable). Final response text already given: included difficulty summary (19 clues, 1477 nodes, 2245 backtracks, depth 14, 72475 eliminated, ~0.06s).
+
+## If anything needs re-running
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j4
+cp -f build/puzzle release/puzzle
+./build/puzzle_tests && ./build/puzzle_stress 12345 1000
+sh tests/cli_tests.sh ./release/puzzle
+./build/verify --solution solution.txt
+./release/puzzle "$(cat solution.txt)"   # expect SOLVED, exit 0
+sha256sum release/puzzle                 # expect eb4c30e05a5fa545f79a06cd24e5d069c418371bf88234050ca3229398e65c77
+```
+Note: `puzzle_tests`/`puzzle_stress` locate `solution.txt` by walking up from argv[0], so CWD-independent.

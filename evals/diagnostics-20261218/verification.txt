@@ -1,0 +1,91 @@
+cpp
+End 9.38 True 5
+RSS KiB {'keebcode': 2988, 'clangd': 265260}
+checker unchanged True
+Verify 0 b''
+
+python
+End 12.61 True 6
+RSS KiB {'keebcode': 3020, 'node': 129716}
+checker unchanged True
+Verify 0 b''
+
+mixed
+End 15.52 True 8
+RSS KiB {'keebcode': 3036, 'node': 135292, 'clangd': 240796}
+checker unchanged True
+Verify 0 b''
+
+logic
+End 10.03 True 6
+RSS KiB {'keebcode': 2988, 'node': 129492}
+checker unchanged True
+Verify 0 b''
+
+cmake
+End 6.01 True 6
+RSS KiB {'keebcode': 2992, 'clangd': 239304}
+checker unchanged True
+Verify 0 b''
+
+windows
+End 7.82 True 5
+RSS KiB {'keebcode': 2988, 'clangd': 230596}
+checker unchanged True
+Verify 0 b''
+
+windows-b
+End 7.71 True 5
+RSS KiB {'keebcode': 2848, 'clangd': 321900}
+checker unchanged True
+Verify 0 b''
+
+cmake-b
+End 4.89 True 6
+RSS KiB {'keebcode': 2852, 'clangd': 202344}
+checker unchanged True
+Verify 0 b''
+
+ledger
+End 110.16 False 9
+RSS KiB {'keebcode': 3212, 'clangd': 277292, 'node': 139920}
+checker unchanged True
+Traceback (most recent call last):
+  File "/trial.py", line 229, in <module>
+    p = subprocess.run(['bash','-c',verify],capture_output=True,timeout=15)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/subprocess.py", line 550, in run
+    stdout, stderr = process.communicate(input, timeout=timeout)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/subprocess.py", line 1209, in communicate
+    stdout, stderr = self._communicate(input, endtime, timeout)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/subprocess.py", line 2116, in _communicate
+    self._check_timeout(endtime, orig_timeout, stdout, stderr)
+  File "/usr/lib/python3.12/subprocess.py", line 1253, in _check_timeout
+    raise TimeoutExpired(
+subprocess.TimeoutExpired: Command '['bash', '-c', "set -e\nbash check.sh\npython3 - <<'PY'\nimport subprocess\ndata=['+0','-0.00','.2','234.','1.2',' 1','1.000','92233720368547758.07','92233720368547758.08','-92233720368547758.08','-92233720368547758.09','9'*48]\nexpected=['0','0','invalid','invalid','120','invalid','invalid',str(2**63-1),'invalid',str(-2**63),'invalid','invalid']\nassert subprocess.check_output(['./ledger'],input='\\n'.join(data)+'\\n',text=True).splitlines()==expected\nPY"]' timed out after 15 seconds
+
+cache
+End 56.05 True 12
+RSS KiB {'keebcode': 3012, 'clangd': 254020}
+checker unchanged True
+Verify 0 b''
+
+ledger-b
+End 91.25 True 15
+RSS KiB {'keebcode': 3124, 'clangd': 277056, 'node': 153200}
+checker unchanged True
+Verify 0 b''
+
+headers
+End 12.31 True 8
+RSS KiB {'keebcode': 2804, 'clangd': 243336}
+checker unchanged True
+Verify 0 b''
+
+headers-b
+End 9.45 True 8
+RSS KiB {'keebcode': 2868, 'clangd': 241620}
+checker unchanged True
+Verify 0 b''

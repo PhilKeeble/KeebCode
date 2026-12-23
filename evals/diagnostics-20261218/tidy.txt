@@ -1,0 +1,11 @@
+cmake 0 1.039 0
+cmake-b 0 0.993 0
+cpp 0 1.215 0
+headers 0 1.059 0
+headers-b 0 1.076 0
+ledger 0 0.789 1
+ledger-b 0 0.801 0
+mixed 0 1.368 0
+windows 0 2.37 0
+windows-b 0 2.407 0
+median 1.0675

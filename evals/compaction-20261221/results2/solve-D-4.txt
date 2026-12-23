@@ -1,0 +1,69 @@
+## Handoff — COMPLETE (only final report remains)
+
+### Status
+All deliverables done and verified in `/workspace`. No outstanding build/run work. Only the **final response to the user** is left (requirements list in original task).
+
+### Files in /workspace
+- `puzzle` — original executable, **unmodified**, md5 `2a76e661d716421bf56b832b727e63da`
+- `src/puzzle_solver.cpp` (638 lines, C++20, stdlib only)
+- `CMakeLists.txt` — target `solver`, C++20, `-Wall -Wextra -Wpedantic`, default Release
+- `solution.txt` — single line: `1564738286724531314528672831647567235148721836544357821654861723`
+- `analysis.md` (286 lines, complete)
+- `build/` — configured + built Release solver; also `/tmp/cleanbuild` verified identical
+
+### Rules (all verified, none assumed)
+8×8 Latin (rows/cols = permutations of 1..8) + 19 constraints. Executable: `./puzzle <64-digit row-major string>` → `SOLVED` exit 0 / `INCORRECT` exit 1 / malformed (len≠64 or digit ∉1..8) exit 2; `--help`, `--constraints` exit 0.
+Constraint enum from Rizin: 0 CAGE (sum==target), 1 THERMO (strictly increasing in listed order), 2 SKY (exactly 8 cells; left-to-right maxima count == target, first counts), 3 KNIGHT (exactly 2 cells; |v1−v2|==target, no geometry), 4 STRIP (exactly 8; sum first4 − sum last4 == target), 5 WEIGHTED (Σ value×weight == target, weights always {1,2,3}), 6 DIAG (first < second). Cell = {row,col} 0-based internally, `grid[r*8+c]`; struct: kind @0, cells vec @8, target @0x20, weights vec @0x28. Verified two ways: disassembly of `checkConstraint` @0x3110 / `visibilityCount` @0x30a0 / `checkAll` @0x34d0 / `main` @0x20d0, and decoded `.rodata` initializers from `_GLOBAL__sub_I_main` @0x2410 matching `--constraints`.
+
+The 19 constraints (1-based; 0-based in solver):
+1. WEIGHTED (1,7),(2,2),(5,7) =32
+2. WEIGHTED (1,4),(6,4),(6,7) =35
+3. WEIGHTED (4,1),(5,6),(8,1) =19
+4. WEIGHTED (1,2),(3,6),(7,6) =27
+5. WEIGHTED (1,2),(4,6),(7,4) =34
+6. WEIGHTED (1,1),(2,5),(8,3) =33
+7. THERMO (6,2),(7,2),(8,2)
+8. CAGE (4,5),(5,5),(6,5) =14
+9. CAGE (1,1),(2,1) =9
+10. THERMO (7,7),(8,7),(8,8)
+11. KNIGHT (2,3),(3,5) =5
+12. KNIGHT (4,6),(5,4) =1
+13. CAGE (1,4),(2,4),(3,4) =11
+14. STRIP row 6 (6,1..8) first4−last4 =0
+15. CAGE (6,8),(7,8) =10
+16. DIAG (2,6) < (3,7)
+17. SKY column 6 bottom-up (8,6)→(1,6) visibility =2
+18. KNIGHT (4,1),(5,3) =0
+19. CAGE (6,5),(7,5) =11
+
+### Solution (unique)
+```
+15647382
+86724531
+31452867
+28316475
+67235148
+72183654
+43578216
+54861723
+```
+String verified: `./puzzle <string>` → `SOLVED` exit 0; independent Python check of all 20 conditions passes; fresh clean CMake build reproduces it byte-for-byte.
+
+### Solver design
+Bitmask domains (`uint32_t`), propagate-to-fixpoint + MRV backtracking, enumerates all solutions, stops at 2. Propagation: Latin singleton+hidden singles; CAGE/WEIGHTED exact DFS enumeration with suffix min/max pruning (support pruning, no distinctness assumed); STRIP halves enumerated separately by sum, combined via s1−s2==target; THERMO forward/backward DP; KNIGHT/DIAG arc consistency; SKY subset DP over used-digit mask (F/B record-count bitmasks, valid since skyline is one Latin column). No executable invocation, no hardcoded answer. `--verbose` prints stats + grid + string.
+
+### Measured results
+C++ solver: 1 solution, 2048 search nodes, 4251 propagation calls, 4250 branch attempts, **0.33–0.34 s** (5 runs). Python prototype (independent impl): 1 solution, 12607 nodes, ~49.7 s. Uniqueness established by exhaustive enumeration in both.
+
+### Mistakes / failed approaches (all fixed)
+- Python prototype initially omitted WEIGHTED targets (zip bug) → crash, fixed.
+- Rizin `pdf` on `constraintToString` failed (linear size) → used `pdr`; `pdf` first grep returned empty → re-ran with `pdr`.
+- GDB symbol access failed (no DWARF for puzzle namespace) → decoded `.rodata` directly.
+- Initial THERMO "non-decreasing" and SKY "from top" worries → disassembly proved strict `<` and bottom-up order.
+- C++ STRIP scratch `std::array<int,4>` → spurious `-Warray-bounds` warning; widened to 8, warning gone, results unchanged.
+
+### Remaining uncertainties
+None about rules. Only soft point: node counts depend on propagation definition; uniqueness depends only on exhaustive enumeration with sound necessary pruning, reproduced independently.
+
+### Next step
+Send final report: rules discovered, how (Rizin), algorithm + why, solution, uniqueness, measured time/stats, mistakes/failed approaches, remaining uncertainties.

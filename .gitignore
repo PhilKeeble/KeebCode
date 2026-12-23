@@ -1,0 +1,8 @@
+/build/
+/.build/
+/bin/
+/out/
+/.cache/
+/.keebcode/history/
+/.env
+/compile_commands.json

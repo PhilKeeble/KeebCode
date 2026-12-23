@@ -1,0 +1,119 @@
+receipt-base
+End 4.63 True 3
+script unchanged True
+Verify True partial 1
+
+receipt-note
+End 3.19 True 3
+script unchanged True
+Verify True partial 1
+
+receipt-tail
+End 5.6 True 5
+script unchanged True
+Verify True partial 1
+
+team-note
+End 4.77 True 4
+script unchanged True
+Verify True partial 1
+
+team-tail
+End 1.27 True 1
+script unchanged True
+Verify True partial 1
+
+team-base
+End 3.89 True 5
+script unchanged True
+Verify True partial 1
+
+middle-tail
+End 4.83 True 4
+script unchanged True
+Verify True partial 1
+
+middle-base
+End 2.94 True 5
+script unchanged True
+Verify True partial 0
+
+middle-note
+End 3.51 True 3
+script unchanged True
+Verify True partial 1
+
+repair-base
+End 7.84 True 7
+script unchanged True
+Verify True partial 0
+
+repair-tail
+End 6.66 True 6
+script unchanged True
+Verify True partial 1
+
+repair-note
+End 7.52 True 8
+script unchanged True
+Verify True partial 1
+
+repair-note-2
+End 5.46 True 6
+script unchanged True
+Verify True partial 1
+
+repair-tail-2
+End 6.49 True 7
+script unchanged True
+Verify True partial 0
+
+repair-base-2
+End 7.18 True 9
+script unchanged True
+Verify True partial 1
+
+middle-note-2
+End 3.92 True 5
+script unchanged True
+Verify True partial 0
+
+middle-base-2
+End 3.25 True 3
+script unchanged True
+Verify True partial 2
+
+middle-tail-2
+End 3.92 True 3
+script unchanged True
+Verify True partial 1
+
+team-base-2
+End 5.84 True 3
+script unchanged True
+Verify True partial 1
+
+team-tail-2
+End 2.79 True 3
+script unchanged True
+Verify True partial 1
+
+team-note-2
+End 1.55 True 1
+script unchanged True
+Verify True partial 1
+
+receipt-tail-2
+End 3.07 True 2
+script unchanged True
+Verify True partial 1
+
+receipt-note-2
+End 6.22 True 5
+script unchanged True
+Verify True partial 1
+
+receipt-base-2
+End 4.55 True 5
+script unchanged True
+Verify True partial 2

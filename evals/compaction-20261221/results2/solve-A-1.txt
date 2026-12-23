@@ -1,0 +1,70 @@
+Constraints
+- 8x8 Latin grid, row-major, 64 digits each 1-8.
+- No givens.
+- WEIGHTED cells=(1,7),(2,2),(5,7) weights=1,2,3 weighted-sum=32.
+- WEIGHTED cells=(1,4),(6,4),(6,7) weights=1,2,3 weighted-sum=35.
+- WEIGHTED cells=(4,1),(5,6),(8,1) weights=1,2,3 weighted-sum=19.
+- WEIGHTED cells=(1,2),(3,6),(7,6) weights=1,2,3 weighted-sum=27.
+- WEIGHTED cells=(1,2),(4,6),(7,4) weights=1,2,3 weighted-sum=34.
+- WEIGHTED cells=(1,1),(2,5),(8,3) weights=1,2,3 weighted-sum=33.
+- THERMO cells=(6,2),(7,2),(8,2).
+- CAGE cells=(4,5),(5,5),(6,5) sum=14.
+- CAGE cells=(1,1),(2,1) sum=9.
+- THERMO cells=(7,7),(8,7),(8,8).
+- KNIGHT cells=(2,3),(3,5) absdiff=5.
+- KNIGHT cells=(4,6),(5,4) absdiff=1.
+- CAGE cells=(1,4),(2,4),(3,4) sum=11.
+- STRIP cells=(6,1),(6,2),(6,3),(6,4),(6,5),(6,6),(6,7),(6,8) first4-minus-last4=0.
+- CAGE cells=(6,8),(7,8) sum=10.
+- DIAG cells=(2,6),(3,7).
+- SKY cells=(8,6),(7,6),(6,6),(5,6),(4,6),(3,6),(2,6),(1,6) visibility=2.
+- KNIGHT cells=(4,1),(5,3) absdiff=0.
+- CAGE cells=(6,5),(7,5) sum=11.
+- Do not modify original executable.
+- Do not access previous session history or external files containing information about this challenge.
+- Do not use external AI assistance or internet resources.
+- Use only C++ standard library for finished solver.
+- Solver must derive solution algorithmically; do not hardcode discovered answer or repeatedly invoke executable as substitute.
+- Deliverables: well-structured C++20 solver, CMakeLists.txt, solution.txt, analysis.md.
+- Final response must report rules, discovery method, algorithm, solution, uniqueness, execution time and search statistics, incorrect assumptions or failed approaches, remaining uncertainties.
+
+References
+- /workspace/puzzle
+- --help
+- --constraints
+- SOLVED (exit 0), INCORRECT (exit 1), exit 2 for malformed input
+- puzzle::checkConstraint(puzzle::Constraint const&, std::array<std::array<int, 8ul>, 8ul> const&) at 0x3110
+- puzzle::checkLatin(std::array<std::array<int, 8ul>, 8ul> const&) at 0x2e40
+- puzzle::visibilityCount(std::array<int, 8ul> const&) at 0x30a0
+- puzzle::checkAll(std::array<std::array<int, 8ul>, 8ul> const&, std::span<puzzle::Constraint const, 18446744073709551615ul>) at 0x34d0
+- puzzle::constraintToCpp[abi:cxx11](puzzle::Constraint const&) at 0x3770
+- puzzle::constraintToString[abi:cxx11](puzzle::Constraint const&) at 0x6460
+- puzzle::kPuzzleConstraints at 0xd300
+- main at 0x20d0
+- /tmp/checkConstraint.txt
+- /tmp/cc.txt
+
+Current state
+- Verified --constraints output: 20 lines including Latin rule and 19 constraints.
+- Verified valid grid `1234567812345678123456781234567812345678123456781234567812345678` returns INCORRECT, exit 1.
+- Verified malformed inputs return exit 2: 63-character candidate, candidate containing 0, 8-character candidate.
+- Rizin identified `checkConstraint` as 7-case switch on Constraint type at 0x3110.
+- Case 0 sums grid values over cells and compares to field at +0x20.
+- Case 1 requires at least 2 cells and checks strictly increasing sequence along listed cells.
+- Case 3 requires exactly 2 cells and compares absolute difference to field at +0x20.
+- Case 5 requires matching cell/weight counts and computes weighted sum, comparing to field at +0x20.
+- Case 6 requires exactly 2 cells and returns first value < second value.
+- No solver, CMakeLists.txt, solution.txt, or analysis.md written yet.
+- No candidate solution found yet.
+
+Failed attempts
+- Plain repeated rows `12345678` x 8 failed: INCORRECT.
+
+Pending
+- Confirm remaining `checkConstraint` cases 2 and 4 from disassembly.
+- Confirm DIAG, SKY, and STRIP semantics from disassembly.
+- Implement independent C++20 solver.
+- Establish uniqueness.
+- Compile and execute solver.
+- Verify solution against /workspace/puzzle.
+- Write solution.txt and analysis.md.

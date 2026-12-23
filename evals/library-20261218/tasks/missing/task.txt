@@ -1,0 +1,1 @@
+What exact value should go into the Solano S9 label_count field for a single emoji? Give the number and the rule, or tell me what information is missing if you cannot establish it. Do not change files.

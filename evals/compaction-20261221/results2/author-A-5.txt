@@ -1,0 +1,72 @@
+Constraints
+- 8x8 numerical constraint puzzle, digits 1-8, no explicitly supplied cell values.
+- Every row and column must contain each integer exactly once.
+- At least four distinct constraint families; selected families: Cage, Thermo, Sky, Knight, Strip, Weighted, Diag.
+- Exactly one valid complete solution; constraints distributed throughout grid; distant dependencies; no single family independently determines solution.
+- Deterministic generator with documented fixed seed; generate valid grid first, derive constraints, select challenging subset preserving uniqueness, remove redundant constraints where practical.
+- Reference solver uses only puzzle constraints, not generated solution; counts solutions to minimum 2; records solutions, search nodes, backtracks, maximum depth, candidates eliminated, execution time; compares independently computed solution against generated grid.
+- Standalone Linux x86-64 executable named `puzzle`, offline and deterministic.
+- Executable accepts 64 digits row-major; prints `SOLVED` exit 0, `INCORRECT` exit 1, exit 2 malformed input; supports `--help` and `--constraints`.
+- Executable validates by evaluating mathematical constraints; must not embed complete solution or compare against stored answer; must not include generator or reference solver; no networking, filesystem dependencies, anti-debugging, self-modifying code, platform-specific tricks.
+- Automated tests cover: independently computed valid solution, incorrect complete grids, invalid row and column permutations, individual constraint families, incorrect input lengths, characters outside permitted range, empty input, additional unexpected arguments, deterministic generation, unique solution verification; at least 1,000 invalid candidates, none accepted; incorrect candidates satisfying row and column requirements but violating other constraints where possible; Debug and Release builds; AddressSanitizer and UndefinedBehaviorSanitizer if supported.
+- Release directory must contain exactly one executable: `release/puzzle`.
+- Correct 64-digit solution in `solution.txt` outside release directory.
+- C++20, only C++ standard library; RAII, value semantics, memory-safe practices; separate generator, reference solver, constraint definitions, validation logic, executable interface.
+- Do not ask design decisions; work autonomously.
+- Do not fabricate test results or assume code works without running it.
+- Final response must contain requirement-by-requirement completion checklist, identifying incomplete items, and summarise measured difficulty.
+- Selected seed: 2.
+- Handoff headings in order, one per line: Constraints, References, Current state, Failed attempts, Pending; terse bullets below (- if empty); only stated facts; carry forward every constraint; latest evidence wins; failure causes in past tense; exclude untried ideas and build noise; do not act.
+
+References
+- Project structure required: `src/`, `tests/`, `CMakeLists.txt`, `specification.md`, `solution.txt`, `verification.md`, `build/`, `release/`.
+- Files created: `src/constraints.hpp`, `src/constraints.cpp`, `src/solver.hpp`, `src/solver.cpp`, `src/generator.hpp`, `src/generator.cpp`, `src/main.cpp`, `src/generator_main.cpp`, `src/verify_main.cpp`, `src/puzzle_constraints.hpp`, `CMakeLists.txt`, `tests/test_constraints.cpp`, `tests/test_stress.cpp`, `tests/cli_tests.sh`, `puzzle_constraints.txt`, `specification.md`, `verification.md`.
+- Environment stated: Alpine Linux 3.22, g++ 14.2.0, CMake 3.31.7, Python 3.12.16, x86_64, 4 CPUs, `/usr/bin/sha256sum` present.
+- Symbols: `puzzle::kSize`, `puzzle::Grid`, `puzzle::Cell`, `puzzle::Family`, `puzzle::Constraint`, `puzzle::checkLatin`, `puzzle::checkConstraint`, `puzzle::checkAll`, `puzzle::visibilityCount`, `puzzle::constraintToString`, `puzzle::constraintToCpp`, `puzzle::SolveStats`, `puzzle::SolveResult`, `puzzle::solve`, `puzzle::GeneratedInstance`, `puzzle::generate`, `puzzle::candidateConstraints`, `puzzle::kPuzzleConstraints`, `puzzle::kConstraintCount`.
+- Targets in `CMakeLists.txt`: `puzzle_core`, `puzzle`, `generator`, `verify`, `puzzle_tests`, `puzzle_stress`.
+- Tests in `CMakeLists.txt`: `puzzle_tests`, `puzzle_stress` invoked as `puzzle_stress 12345 1000`.
+- Generator defaults stated in `src/generator_main.cpp`: seed `20240917`, max constraints `26`, header `src/puzzle_constraints.hpp`, text `puzzle_constraints.txt`, solution `solution.txt`.
+- Selected instance: seed 2, 19 constraints (CAGE=5, DIAG=1, KNIGHT=3, SKY=1, STRIP=1, THERMO=2, WEIGHTED=6).
+- Solution: `1564738286724531314528672831647567235148721836544357821654861723`.
+- `release/puzzle` SHA-256: `eb4c30e05a5fa545f79a06cd24e5d069c418371bf88234050ca3229398e65c77`, 59 392 bytes, ELF 64-bit x86-64.
+- Test names: `puzzle_tests` (62 checks), `puzzle_stress`, `tests/cli_tests.sh`, `verify`.
+
+Current state
+- Final acceptance pass completed: clean Release build with 0 warnings, `puzzle_tests` ALL PASS (62 checks), `puzzle_stress 12345 1000` STRESS PASS, `cli_tests.sh` ALL PASS, `verify` solutions=1, matches_stored=1, `./release/puzzle` printed `SOLVED` exit 0 for stored solution.
+- Reference solver statistics: solutions=1, nodes=1477, backtracks=2245, max_depth=14, candidates_eliminated=72475, solve_seconds≈0.06 (Release).
+- Each family alone leaves ≥ 2 solutions; removing any single clue leaves ≥ 2 solutions.
+- Seed 2 regeneration was byte-identical (diff on `src/puzzle_constraints.hpp` and `solution.txt`).
+- `release/` contains only `puzzle`; `solution.txt` (65 bytes) outside `release/`; solution digit string not present in `strings release/puzzle` output; `src/main.cpp` and `src/constraints.cpp` contain no `generator`/`solver` references.
+- `release/puzzle` run from isolated `/tmp/isolated` printed `SOLVED`; links only musl libc, libstdc++, libgcc.
+- `specification.md` and `verification.md` written with measured numbers.
+- Final response delivered with requirement-by-requirement checklist.
+
+Failed attempts
+- `git status` failed: workspace was not a git repository.
+- Initial build failed: `kPuzzleConstraints` was not a member of `puzzle` in `src/main.cpp`, `src/verify_main.cpp`, `tests/test_constraints.cpp`, `tests/test_stress.cpp`.
+- Second build failed: `checkAll` and `solve` took `const std::vector<Constraint>&` but `kPuzzleConstraints` was `const std::array<puzzle::Constraint, 0>`.
+- First `puzzle_tests` run failed: hand grid was not Latin; 22 checks failed.
+- Old generator seed 1 produced 12 constraints with 11 Weighted and nodes=15, indicating Weighted dominance.
+- Seed 2 loop over `pool` re-solved unchanged set for every remaining pool item after all caps reached; run timed out after 600s combined with seeds 1-6.
+- Seeds 2, 3, 4, 5, 7, 8, 9 produced no output within 120s timeout each; seed 2 debug showed phase2 over 16125 constraints.
+- `resize(maxConstraints)` destroyed phase 1 uniqueness and fell back to full pool of 16125 constraints, causing phase 2 to stall.
+- Seed 13 finished but `matches_generated=0`: two different solutions both passed `solutions=1`; generated `DIAG cells=(5,1),(4,2)` did not hold on generated grid because diagonally-adjacent cells can be equal in a Latin square and strict `<` was emitted for equal-valued pairs.
+- Seed 2 `phase1 (x1)` exhausted caps before uniqueness with base caps Cage 12, Thermo 8, Sky 8, Knight 8, Strip 6, Weighted 6, Diag 8.
+- Bare aggregate initializers for `std::array<puzzle::Constraint, N>` failed with `too many initializers` in `/tmp/min.cpp` and `/tmp/min4.cpp`; explicit `Constraint{...}` initializers succeeded in `/tmp/min3.cpp`.
+- Copying old `/tmp/h2.hpp` to `src/puzzle_constraints.hpp` and rebuilding failed with `too many initializers for 'const std::array<puzzle::Constraint, 19>'`.
+- Build after `Constraint{...}` emission edit but before header regeneration still failed with `too many initializers` in `puzzle_tests`.
+- `./build/verify --solution solution.txt` after placeholder copy returned exit 2 because build failed.
+- `cmake --build .` inside `build/` reported `Error: could not load cache` because current directory was already `build/`.
+- Edit to `src/puzzle_constraints.hpp` to change `inline constexpr std::array<Constraint, kConstraintCount> kPuzzleConstraints = {};` to `inline const ...` failed: old string not found.
+- Build failed with `std::array` initializer not constant expression due to `std::vector` in `Constraint`; fixed by dropping `constexpr` from embedded table.
+- `puzzle_tests` and `puzzle_stress` failed when run from `build/` because `solution.txt` opened relative to CWD; fixed by `findSolution` walking up from executable location.
+- `cli_tests.sh` one-cell mutation via sed produced exit 2; fixed by replacing first digit with different digit.
+- `cli_tests.sh` run from `build-debug` failed with `FileNotFoundError: solution.txt`; fixed by `cd` to repo root derived from script path.
+- ASan/UBSan build failed: linker reported `cannot find libasan_preinit.o`, `cannot find -lasan`, `cannot find -lubsan`.
+- `apk add g++-asan` and `apk add gcc-asan` failed: no such package; `apk search asan ubsan` and `apk search libasan` and `apk search ubsan` and `apk search clang` returned no results.
+- `which valgrind` reported not found.
+- One `-Wunused-parameter` warning for `maxConstraints` in `src/generator.cpp:225` appeared; fixed with `[[maybe_unused]]`.
+
+Pending
+- AddressSanitizer and UndefinedBehaviorSanitizer runs remain unavailable: Alpine 3.22 g++ 14.2 ships no `libasan`/`libubsan` archives and no clang or valgrind.
+- Human solving time not measured; difficulty argued qualitatively in `specification.md` §5.

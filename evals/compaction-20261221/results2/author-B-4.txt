@@ -1,0 +1,71 @@
+# Handoff Summary
+
+## Task
+Design and implement a challenging, original, standalone 8×8 numerical constraint puzzle in C++20. Latin square (digits 1–8; rows/columns each contain 1–8 exactly once, **no givens**) plus ≥4 interacting constraint families, exactly one solution, no embedded solution in challenge executable. Project at `/workspace`, CMake, only C++ stdlib, deterministic/offline.
+
+## Environment
+- Alpine Linux, x86_64, g++ 14.2.0, CMake 3.31.7, Python 3.12.16, 4 cores, `sha256sum` available, **no git repo**
+- Working dir: `/workspace`
+- Release build configured in `/workspace/build` (g++ Release). Targets: `puzzle`, `generator`, `verify`, `puzzle_tests`, `puzzle_stress` (core lib `puzzle_core`).
+
+## Design Decisions (all in `src/constraints.hpp/.cpp`)
+Seven constraint families:
+- **Cage**: 2–3 contiguous cells, target = sum
+- **Thermo**: chain (self-avoiding, cardinal steps, len 3–5) from bulb, strictly increasing in listed order
+- **Sky**: full row/column in viewing order, target = visibility (record highs) count
+- **Knight**: knight-move pairs, target = |a−b|
+- **Strip**: full row/column in natural order, target = sum(first 4) − sum(last 4)
+- **Weighted**: 3 cells pairwise Chebyshev distance ≥ 3, weights {1,2,3} in listed order, target = weighted sum
+- **Diag**: diagonally adjacent pairs, ordered smaller-first (strict inequality)
+
+Solver (`src/solver.hpp/.cpp`): bitmask domains (bits 0–7 = values 1–8), propagation = Latin unit/hidden singles + combo filtering for Cage/Knight/Weighted (precomputed satisfying combos) + pairwise inequality filtering for Thermo/Diag + permutation enumeration with caching for Sky/Strip lines; MRV search with constraint-degree tiebreak; counts solutions up to limit (2 for uniqueness); tracks nodes/backtracks/maxDepth/candidatesEliminated/elapsed. Deterministic. APIs use `std::span<const Constraint>` (checkAll, solve).
+
+Generator (`src/generator.hpp/.cpp`):
+- `randomLatin(rng)`: randomised MRV backtracking picking empty cell with fewest row/column-compatible candidates, shuffled order.
+- `candidateConstraints(solution)` derives all constraints from the solution. **Diag fix applied**: diagonally-adjacent cells can be equal in a Latin square, so pairs with equal values are skipped (was causing `matches_generated=0`).
+- `generate(seed, maxConstraints)`: shuffle pool, phase 1 adds until unique respecting per-family caps (**current caps**: Cage 20, Thermo 14, Sky 12, Knight 14, Strip 10, Weighted 10, Diag 14), escalating ×2 up to ×1024; phase 2 greedy minimisation (remove each once, keep removal iff uniqueness preserved). Final safety filter: drop any kept constraint not holding on generated grid.
+- Debug progress to stderr when env `PUZZLE_DEBUG` is set.
+- Default seed `20240917`, default `--max 26`.
+
+## Files
+```
+CMakeLists.txt              # puzzle_core lib; puzzle, generator, verify exes; puzzle_tests + puzzle_stress tests
+src/constraints.hpp/.cpp    # Family enum, Constraint struct, checkLatin/checkConstraint/checkAll, visibilityCount, constraintToString (1-based coords), constraintToCpp
+src/solver.hpp/.cpp         # as above
+src/generator.hpp/.cpp      # as above
+src/main.cpp                # challenge exe: --help, --constraints, <64-digit> -> SOLVED(0)/INCORRECT(1)/malformed(2); uses puzzle::kPuzzleConstraints
+src/generator_main.cpp      # --seed/--max/--header/--text/--solution; prints stats, writes header/text/solution, verifies match
+src/verify_main.cpp         # reads solution.txt, solves from constraints alone, prints stats + family-alone diagnostics
+src/puzzle_constraints.hpp  # EMBEDDED TABLE (seed 2, 19 constraints) — see "Final Instance" below
+tests/test_constraints.cpp  # unit tests (cyclic grid (r+c)%8+1) + instance tests (stored valid, uniqueness, minimality, family-alone, mutations, row-swaps, row-perms, determinism seed 777). 22 unit checks passed before.
+tests/test_stress.cpp       # 3 modes (random digits, random Latin, stored row permuted); args seed count; expects 0 wrong accepted
+solution.txt                # seed-2 solution (see below)
+puzzle_constraints.txt      # seed-2 human-readable constraints
+```
+
+## FINAL INSTANCE (selected: seed 2) — verified end-to-end before the header-constexpr issue
+- **Solution** (`solution.txt`, 64 digits): `1564738286724531314528672831647567235148721836544357821654861723`
+- **Constraints (19)**: family.CAGE=5, DIAG=1, KNIGHT=3, SKY=1, STRIP=1, THERMO=2, WEIGHTED=6
+- **Generator run** (from `/workspace`): `./build/generator --seed 2 --max 26 --header src/puzzle_constraints.hpp --text puzzle_constraints.txt --solution solution.txt`
+  - `constraints=19`, generation_seconds=1.72999, **solutions=1, nodes=1477, backtracks=2245, max_depth=14, candidates_eliminated=72475, solve_seconds=0.0725391, matches_generated=1** (exit 0)
+- **Why seed 2**: all 25 seeds 1–25 generated uniquely and verified; seed 2 had by far the highest node count (1477) vs next best 512 (seed 12), 439 (seed 18). Best "hardest" candidate.
+- Scan command used: `for s in 1..25; do timeout 60 ./generator --seed $s --max 26 --header /tmp/h$s.hpp --text /tmp/t$s.txt --solution /tmp/s$s.txt | grep -E '^(constraints|nodes|max_depth|matches_generated)='; done` — all `matches_generated=1`.
+
+## IMPORTANT: The last build issue — `constexpr` + `std::vector` (nearly fixed)
+`Constraint` contains `std::vector<Cell>` and `std::vector<int>`, which are not usable in `constexpr` in this build (error: "not a constant expression because it refers to a result of 'operator new'"). A **single edit was just applied to `src/generator_main.cpp`**: header emitter now writes `inline const std::array<Constraint, kConstraintCount> kPuzzleConstraints = {` (was `inline constexpr`). **The second intended edit to `src/puzzle_constraints.hpp` (placeholder `inline constexpr ... = {}`) FAILED** ("old not found") because the header is now the generated seed-2 table, not the placeholder. That edit is unnecessary — the generated header itself still says `inline constexpr` and must be regenerated.
+- **Next command**: `./build/generator --seed 2 --max 26 --header src/puzzle_constraints.hpp --text puzzle_constraints.txt --solution solution.txt` (regenerates with the `inline const` fix), then `cmake --build build -j4`, then `./build/verify --solution solution.txt` (expect `solutions=1`, `matches_stored=1`, family-alone counts all ≥2).
+- `constraintToCpp` already emits explicit `Constraint{Family::X, {{...}}, target, {weights}},` initializers (this was a previous fix for std::array aggregate-init quirk).
+
+## Next Steps (in order)
+1. Regenerate header with fix (above), rebuild, run `./build/verify --solution solution.txt`.
+2. `ctest --test-dir build --output-on-failure` (test_constraints minimality loop may be slow). Then `./build/puzzle_stress 12345 1000`.
+3. **CLI tests**: `./build/puzzle $(cat solution.txt)` → SOLVED/0; mutate one digit → INCORRECT/1; bad length, digit 0/9, empty, extra arg → exit 2; `--help`, `--constraints`.
+4. `mkdir -p release && cp build/puzzle release/puzzle`; verify `release/` contains **exactly one** executable; run from different cwd (e.g. `cd /tmp && /workspace/release/puzzle ...`).
+5. Debug build + ASan/UBSan build: separate dirs (`build-debug`, `build-asan` with `-fsanitize=address,undefined -g`), run ctest + CLI tests; report honestly if unsupported.
+6. Write `specification.md` and `verification.md` (real measured numbers only: compiler version, build commands, seed 2, family counts, solver stats, uniqueness, test results, sanitizer results, SHA-256 of `release/puzzle` via `sha256sum`).
+7. Final response: requirement-by-requirement checklist + measured difficulty summary.
+
+## Key Gotchas
+- `generate()` phase 2 calls `solve(trial, 2)` per constraint — check total generation time; if still slow, try other seeds or lower `--max`.
+- Do **not** fabricate results; measure everything.
+- `build/` is Release (g++).

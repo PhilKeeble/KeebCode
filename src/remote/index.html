@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#08070a">
+<title>KeebCode · Remote</title>
+<style>
+:root{color-scheme:dark;--pink:#ffa0c9;--plum:#cda4ff;--soft:#b0a7b6;--line:#302936;
+ font:15px/1.5 system-ui,sans-serif;color:#f4edf7;background:#050406}
+*{box-sizing:border-box}body{margin:auto;max-width:860px;height:100vh;height:100dvh;display:flex;flex-direction:column}
+header,footer{padding:12px 15px;background:#0e0b11}
+header{border-bottom:1px solid var(--line);padding-top:max(12px,env(safe-area-inset-top))}
+footer{border-top:1px solid var(--line);padding-bottom:max(12px,env(safe-area-inset-bottom))}
+.row{display:flex;align-items:center;gap:8px}header strong{font-size:18px;letter-spacing:-.5px;color:var(--plum)}
+#model{font:12px monospace;margin-left:auto;color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#state{font-size:13px;color:var(--soft)}#state:before{content:"";display:inline-block;margin:0 7px 1px 1px;width:7px;height:7px;background:var(--pink);border-radius:50%}
+.live:before{animation:pulse 1s infinite alternate}@keyframes pulse{to{opacity:.25}}
+#usage{margin-left:auto;font-size:11px;line-height:1.35;text-align:right;color:var(--soft);font-variant-numeric:tabular-nums}
+main{flex:1;overflow:auto;overscroll-behavior:contain;padding:14px 15px;scrollbar-color:#51405e transparent}
+article{margin-bottom:16px}article b{display:block;margin-bottom:3px;font-size:12px;color:var(--plum)}
+pre{margin:0;font:14px/1.55 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4}
+.You b,.Steering b,.Mark b{color:var(--pink)}.You,.Steering{border-left:2px solid var(--pink);padding-left:10px}
+.Thinking pre{color:#c4aacd;font-style:italic}.Info pre,.Info{color:var(--soft);font-size:12px}
+.Tool,.Output,.Success,.Failure,.Diff,#preview{padding:10px;background:#21172c;margin-bottom:2px}
+.Tool pre,.Output pre,.Success pre,.Failure pre,.Diff pre,#preview{font-size:12px}
+.error,.Failure,.Error,.minus{color:#ffa8a9}.Failure,.minus{background:#35131d}
+.plus,.Success{background:#0c291e;color:#9eeaba}.Success,.Failure{margin-bottom:16px}
+#preview{font-family:monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+#preview:empty,#message:empty,#staged:empty,#error:empty{display:none}
+#message,#error,#staged{font-size:13px;overflow-wrap:anywhere;margin:4px 0}
+#staged{color:var(--pink)}button,textarea{color:inherit;background:#19151e;border:1px solid #382d41;border-radius:10px;font:inherit}
+button{padding:9px 12px;cursor:pointer;min-height:42px;font-size:14px;white-space:nowrap}
+button:disabled{opacity:.45;cursor:default}button:active,.current{border-color:var(--pink);color:var(--pink)}
+textarea{flex:1;resize:none;padding:10px;min-width:0;max-height:28dvh;font-size:16px;line-height:22px}
+textarea:focus{outline:1px solid var(--plum)}#send{font-weight:650;color:#220f2c;background:var(--plum)}
+#controls,#hints{overflow:auto;gap:6px}#controls:not(:empty),#hints:not(:empty){padding-bottom:8px}
+@media(max-width:620px) and (min-height:550px){#controls{flex-wrap:wrap}#controls button{flex:auto}}
+#controls button:first-child{color:var(--pink)}#controls button:nth-child(2){color:var(--plum)}
+#choices button{width:100%;text-align:left;margin-bottom:6px;white-space:normal;overflow-wrap:anywhere}
+#empty{text-align:center;color:var(--soft);padding:15vh 16px 0;font-size:14px}
+#latest{position:absolute;right:14px;top:-52px;color:var(--plum);box-shadow:0 3px 14px #0008}
+footer{position:relative}[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>
+ <div class="row"><strong>KeebCode</strong><span id="model"></span></div>
+ <div class="row"><span id="state" role="status">Connecting</span><span id="usage"></span></div>
+ <div id="message"></div>
+</header>
+<main id="scroll">
+ <div id="empty">Connected to your terminal.<br>Send a message or type / for commands.</div>
+ <div id="log"></div><div id="preview"></div><div id="choices"></div>
+</main>
+<footer>
+ <button id="latest" hidden>↓ Latest</button>
+ <div id="error" role="alert" class="error"></div>
+ <div id="controls" class="row"></div>
+ <div id="staged"></div><div id="hints" class="row"></div>
+ <div id="compose" class="row"><textarea id="draft" rows="1" placeholder="Message or command" aria-label="Message or command"></textarea><button id="send" disabled>Send</button></div>
+</footer>
+<script src="/remote.js"></script>
+</body></html>

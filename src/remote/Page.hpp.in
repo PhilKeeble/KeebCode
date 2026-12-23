@@ -1,0 +1,5 @@
+#pragma once
+namespace keeb::page {
+constexpr char html[] = R"KEEBCODE(@REMOTE_HTML@)KEEBCODE";
+constexpr char script[] = R"KEEBCODE(@REMOTE_SCRIPT@)KEEBCODE";
+}

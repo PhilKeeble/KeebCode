@@ -1,0 +1,97 @@
+## Plan (agreed at start)
+1. Probe executable I/O.
+2. Disassemble with Rizin.
+3. Reconstruct mathematical rules.
+4. Implement independent C++20 solver.
+5. Compile, execute, verify against `puzzle`, check uniqueness.
+
+## Environment
+- Workspace: `/workspace`
+- Only file initially: `puzzle` (59392 bytes, `-rwxr-xr-x`, do not modify)
+- `puzzle: ELF 64-bit LSB pie executable, x86-64, dynamically linked, interpreter /lib/ld-musl-x86_64.so.1, BuildID[sha1]=7118bbacc1dd1df5d290e7a6a2b1426cec649a99, with debug_info, not stripped`
+- Tools: `/usr/local/bin/rizin` (0.9.1), `rz-bin`, `/usr/bin/objdump, nm, strings, python3, g++, cmake`
+  - `g++ (Alpine) 14.2.0`, `cmake 3.31.7`
+- No external AI / internet used yet. No solution found yet. No solver/CMakeLists/analysis.md/solution.txt written yet.
+
+## Executable Interface (verified by running)
+- No args: prints to ? `Usage: ./puzzle <64-digit-candidate>` exit 2. (Also with `help` alone / stdin input / `1` stdin: same Usage, exit 2 — arg-count based)
+- `./puzzle --help` exit 0, prints:
+```
+puzzle - 8x8 Latin constraint puzzle
+Usage: ./puzzle <64-digit-candidate>
+  The candidate is the grid in row-major order (row 1 first),
+  64 digits, each 1-8. No givens are supplied: solve from the
+  constraints shown by --constraints.
+Output: SOLVED (exit 0) if the grid is a valid solution,
+        INCORRECT (exit 1) if it is a well-formed but invalid grid,
+        exit 2 for malformed input.
+Options:
+  --help          show this help
+  --constraints   list all mathematical clues
+```
+- `./puzzle --constraints` exit 0, prints Latin line + 19 constraints (see below).
+- Well-formed but invalid, e.g. `12345678` repeated 8× (64 chars): `INCORRECT`, exit 1.
+- Malformed: length ≠64 or char outside `1..8` (tested 63 chars, leading `0`, 8 chars): `Malformed input: expected exactly 64 characters, each in 1..8.` exit 2.
+- Coordinates are **1-based (row, col)**, rows top→bottom, cols left→right, row-major input.
+
+## Constraints from `--constraints` (verbatim, 19 + Latin)
+```
+Latin rule: every row and column contains 1..8 exactly once.
+WEIGHTED cells=(1,7),(2,2),(5,7) weights=1,2,3 weighted-sum=32
+WEIGHTED cells=(1,4),(6,4),(6,7) weights=1,2,3 weighted-sum=35
+WEIGHTED cells=(4,1),(5,6),(8,1) weights=1,2,3 weighted-sum=19
+WEIGHTED cells=(1,2),(3,6),(7,6) weights=1,2,3 weighted-sum=27
+WEIGHTED cells=(1,2),(4,6),(7,4) weights=1,2,3 weighted-sum=34
+WEIGHTED cells=(1,1),(2,5),(8,3) weights=1,2,3 weighted-sum=33
+THERMO cells=(6,2),(7,2),(8,2)
+CAGE cells=(4,5),(5,5),(6,5) sum=14
+CAGE cells=(1,1),(2,1) sum=9
+THERMO cells=(7,7),(8,7),(8,8)
+KNIGHT cells=(2,3),(3,5) absdiff=5
+KNIGHT cells=(4,6),(5,4) absdiff=1
+CAGE cells=(1,4),(2,4),(3,4) sum=11
+STRIP cells=(6,1),(6,2),(6,3),(6,4),(6,5),(6,6),(6,7),(6,8) first4-minus-last4=0
+CAGE cells=(6,8),(7,8) sum=10
+DIAG cells=(2,6),(3,7)
+SKY cells=(8,6),(7,6),(6,6),(5,6),(4,6),(3,6),(2,6),(1,6) visibility=2
+KNIGHT cells=(4,1),(5,3) absdiff=0
+CAGE cells=(6,5),(7,5) sum=11
+```
+
+## Rizin / binary findings (verified)
+- `rz-bin -I`: ELF64 LE, PIE, not stripped, `havecode`, `linenum`, `lsyms` true, GCC Alpine 14.2.0, musl.
+- Key symbols (`nm -C` / `rz-bin -s`): source files `main.cpp`, `constraints.cpp`, `Scrt1.c`, `crtstuff.c`.
+  - `puzzle::kPuzzleConstraints` (GLOBAL OBJ, size 1216, `std::array<puzzle::Constraint,19>` in `.bss` @0xd300) — 19 constraints.
+  - `puzzle::checkLatin(array<array<int,8>,8>)` @0x2e40
+  - `puzzle::checkConstraint(Constraint const&, array<array<int,8>,8> const&)` @0x3110 (954 bytes)
+  - `puzzle::checkAll(...)` @0x34d0
+  - `puzzle::visibilityCount(array<int,8> const&)` @0x30a0 (98 bytes)
+  - `puzzle::constraintToString(...)` @0x6460, `puzzle::constraintToCpp(...)` @0x3770, `main` @0x20d0
+  - `puzzle::Cell` = pair of ints (stride 8 bytes).
+- `checkConstraint` is a switch on first int field (`[rdi]`), 7 cases (0..6), switch table at 0xa768. Confirmed semantics from disassembly in `/tmp/checkConstraint.txt` and `/tmp/cc.txt` (generated with `rizin -q -c 'e scr.color=false; aaa; s 0x3110; pdf' puzzle`):
+  - **case 0 = CAGE**: sum over `cells` of `grid[r][c]` (`grid` indexed `r*8+c`, 0-based internally) == `target` at offset +0x20. Verified loop at 0x3200–0x3229.
+  - **case 1 = THERMO**: strictly increasing along listed order: each successive cell `>` previous (checks `jl` back to loop, fails otherwise). Verified 0x3230–0x32aa.
+  - **case 3 = KNIGHT**: exactly 2 cells (byte diff 0x10); `abs(grid[a]-grid[b]) == target` (+0x20). Verified 0x32b0–0x32ee.
+  - **case 5 = WEIGHTED**: lengths of `cells` and `weights` (offset +0x28 vector) must match; `sum(weights[i] * grid[cells[i]]) == target` (+0x20). Verified 0x3138–0x31a9.
+  - **case 6 = DIAG**: exactly 2 cells; returns `grid[first] < grid[second]` (`setl`). Verified 0x31b8–0x31e8. So `DIAG (2,6),(3,7)` means `grid(2,6) < grid(3,7)`.
+  - **case 4 = STRIP** (partially seen 0x3300+): exactly 8 cells (byte diff 0x40); first seen logic accesses cell[0] and compares against something at +0x20 — full first4-minus-last4 check expected; **not yet fully traced in output viewed** — treat as assumption pending confirmation, but name/target `first4-minus-last4=0` strongly implies `sum(first 4) - sum(last 4) == 0` (i.e. both halves sum to 18, since row 6 is a Latin row summing to 36).
+  - **case 2 = SKY** (not yet viewed in the truncated output): presumably builds array of 8 values in listed order and calls `visibilityCount` @0x30a0, compares to target. Visibility = number of left-to-right maxima (record highs) scanning in listed order. **Assumption to verify** by dumping 0x30a0 and case 2 region (0x32b0 area / remaining pdf).
+- `checkLatin` presumably checks each row/col is permutation of 1..8 (not yet dumped, but standard and stated in help).
+- `Constraint` layout inferred: +0x00 kind (int), +0x08 `cells` vector ptr, +0x10 end ptr, +0x20 target (int), +0x28 `weights` vector ptr, +0x30 end ptr. Sizes 64 bytes per constraint (1216/19=64).
+
+## Working interpretation (assumptions to confirm: cases 2, 4, and Latin internals)
+- Coordinates in `--constraints` are 1-based; convert to 0-based in solver.
+- THERMO: strictly increasing in listed order.
+- CAGE: plain sum.
+- KNIGHT: absolute difference.
+- WEIGHTED: dot product with given weights in order.
+- STRIP: sum(cells 0..3) − sum(cells 4..7) == 0.
+- DIAG: first < second.
+- SKY: visibility (count of successive maxima) in listed order == 2. For column 6 read bottom→top (8,6)→(1,6).
+
+## Next steps
+1. Verify case 2 (SKY) and case 4 (STRIP) + `visibilityCount` @0x30a0 + `checkLatin` @0x2e40 via Rizin (`pdf` at those addresses, save to files).
+2. Implement C++20 solver: backtracking with MRV, row/col bitmasks, incremental/partial pruning for all constraint types (weighted bounds, thermo ordering, cage sums, knight diffs, strip halves, diag, sky visibility bounds). Enumerate up to 2 solutions to test uniqueness. Print grid + 64-digit string, nodes/time stats.
+3. CMakeLists.txt, build, run, time it.
+4. Verify solution with `./puzzle <digits>` expecting `SOLVED` exit 0; also sanity-check with an independent Python re-checker if desired.
+5. Write `solution.txt` (64-digit string; include grid form too if helpful) and `analysis.md` (investigation, verified vs assumed, deductions, algorithm, verification, uniqueness evidence). Final report as requested.

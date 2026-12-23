@@ -1,0 +1,14 @@
+name,file,actions,failures,committed,ms,requests,sent,received,temperature,effort,model,notices,skills,writes,edits,timeout,verify,keebcode_peak_KiB,clangd_peak_KiB,node_peak_KiB
+cache,2026-12-18T22-48-31.891Z.jsonl,12,0,true,56071,10,17142,7631,0.7,xhigh,sc117-qwen4-35b-a3b-abliterated-ud-q8_k_xl,checked+checked,0,1,0,0,pass,3012,254020,0
+cmake,2026-12-18T22-42-23.536Z.jsonl,6,0,true,6030,5,5660,328,0.7,xhigh,sc117-qwen4-35b-a3b-abliterated-ud-q8_k_xl,language,0,0,1,0,pass,2992,239304,0
+cmake-b,2026-12-18T22-45-56.630Z.jsonl,6,0,true,4909,5,5672,314,0.7,xhigh,sc117-qwen4-35b-a3b-abliterated-ud-q8_k_xl,pending+checked,0,0,1,0,pass,2852,202344,0
+cpp,2026-12-18T22-41-16.819Z.jsonl,5,0,true,9395,5,5488,810,0.7,xhigh,sc117-qwen4-35b-a3b-abliterated-ud-q8_k_xl,language+language,0,1,0,0,pass,2988,265260,0
+headers,2026-12-18T22-53-47.258Z.jsonl,8,0,true,12329,7,9431,1133,0.7,xhigh,sc117-qwen4-35b-a3b-abliterated-ud-q8_k_xl,language+compiler+language,0,1,0,0,pass,2804,243336,0
+headers-b,2026-12-18T22-55-19.276Z.jsonl,8,0,true,9465,6,6792,964,0.7,xhigh,sc117-qwen4-35b-a3b-abliterated-ud-q8_k_xl,checked+language+compiler+language,0,0,1,0,pass,2868,241620,0
+ledger,2026-12-18T22-46-06.340Z.jsonl,9,2,false,110181,6,10579,10936,0.7,xhigh,sc117-qwen4-35b-a3b-abliterated-ud-q8_k_xl,language+checked+checked+language+checked,0,2,0,1,timeout,3212,277292,139920
+ledger-b,2026-12-18T22-49-33.776Z.jsonl,15,1,true,91266,11,37572,15726,0.7,xhigh,sc117-qwen4-35b-a3b-abliterated-ud-q8_k_xl,checked+language+checked+language+checked+checked+checked+checked,0,2,3,0,pass,3124,277056,153200
+logic,2026-12-18T22-42-09.330Z.jsonl,6,0,true,10052,5,5626,1125,0.7,xhigh,sc117-qwen4-35b-a3b-abliterated-ud-q8_k_xl,checked+checked,0,0,1,0,pass,2988,0,129492
+mixed,2026-12-18T22-41-49.487Z.jsonl,8,0,true,15078,6,8770,1461,0.7,xhigh,sc117-qwen4-35b-a3b-abliterated-ud-q8_k_xl,checked+language+language+checked,1,2,0,0,pass,3036,240796,135292
+python,2026-12-18T22-41-31.195Z.jsonl,6,0,true,12622,5,5239,1508,0.7,xhigh,sc117-qwen4-35b-a3b-abliterated-ud-q8_k_xl,duplicate+language+language,0,1,0,0,pass,3020,0,129716
+windows,2026-12-18T22-42-34.781Z.jsonl,5,0,true,7810,5,5203,490,0.7,xhigh,sc117-qwen4-35b-a3b-abliterated-ud-q8_k_xl,language+checked,0,0,1,0,pass,2988,230596,0
+windows-b,2026-12-18T22-45-42.181Z.jsonl,5,0,true,7736,5,5169,617,0.7,xhigh,sc117-qwen4-35b-a3b-abliterated-ud-q8_k_xl,checked,0,0,1,0,pass,2848,321900,0

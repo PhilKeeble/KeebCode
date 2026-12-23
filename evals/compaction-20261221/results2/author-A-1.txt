@@ -1,0 +1,53 @@
+Constraints
+- 8x8 numerical constraint puzzle, digits 1-8, no explicitly supplied cell values.
+- Every row and column must contain each integer exactly once.
+- At least four distinct constraint families; selected families: Cage, Thermo, Sky, Knight, Strip, Weighted, Diag.
+- Exactly one valid complete solution; constraints distributed throughout grid; distant dependencies; no single family independently determines solution.
+- Deterministic generator with documented fixed seed; generate valid grid first, derive constraints, select challenging subset preserving uniqueness, remove redundant constraints where practical.
+- Reference solver uses only puzzle constraints, not generated solution; counts solutions to minimum 2; records solutions, search nodes, backtracks, maximum depth, candidates eliminated, execution time; compares independently computed solution against generated grid.
+- Standalone Linux x86-64 executable named `puzzle`, offline and deterministic.
+- Executable accepts 64 digits row-major; prints `SOLVED` exit 0, `INCORRECT` exit 1, exit 2 malformed input; supports `--help` and `--constraints`.
+- Executable validates by evaluating mathematical constraints; must not embed complete solution or compare against stored answer; must not include generator or reference solver; no networking, filesystem dependencies, anti-debugging, self-modifying code, platform-specific tricks.
+- Automated tests cover: independently computed valid solution, incorrect complete grids, invalid row/column permutations, individual constraint families, incorrect input lengths, characters outside permitted range, empty input, additional unexpected arguments, deterministic generation, unique solution verification; at least 1,000 invalid candidates, none accepted; incorrect candidates satisfying row/column requirements but violating other constraints where possible; Debug and Release builds; AddressSanitizer and UndefinedBehaviorSanitizer if supported.
+- Release directory must contain exactly one executable: `release/puzzle`.
+- Correct 64-digit solution in `solution.txt` outside release directory.
+- C++20, only C++ standard library; RAII, value semantics, memory-safe practices; separate generator, reference solver, constraint definitions, validation logic, executable interface.
+- Do not ask design decisions; work autonomously.
+- Do not fabricate test results or assume code works without running it.
+- Final response must contain requirement-by-requirement completion checklist, identifying incomplete items, and summarise measured difficulty.
+- Handoff format: headings in order Constraints, References, Current state, Failed attempts, Pending, one per line, terse bullets below (- if empty); only stated facts; carry forward every constraint; latest evidence wins; failure causes in past tense; exclude untried ideas and build noise; do not act.
+
+References
+- Project structure required: `src/`, `tests/`, `CMakeLists.txt`, `specification.md`, `solution.txt`, `verification.md`, `build/`, `release/`.
+- Files created: `src/constraints.hpp`, `src/constraints.cpp`, `src/solver.hpp`, `src/solver.cpp`, `src/generator.hpp`, `src/generator.cpp`, `src/main.cpp`, `src/generator_main.cpp`, `src/verify_main.cpp`, `src/puzzle_constraints.hpp`, `CMakeLists.txt`, `tests/test_constraints.cpp`, `tests/test_stress.cpp`.
+- Environment stated: Alpine Linux, g++ 14.2.0, CMake 3.31.7, Python 3.12.16, x86_64, 4 CPUs, `/usr/bin/sha256sum` present.
+- Symbols: `puzzle::kSize`, `puzzle::Grid`, `puzzle::Cell`, `puzzle::Family`, `puzzle::Constraint`, `puzzle::checkLatin`, `puzzle::checkConstraint`, `puzzle::checkAll`, `puzzle::visibilityCount`, `puzzle::constraintToString`, `puzzle::constraintToCpp`, `puzzle::SolveStats`, `puzzle::SolveResult`, `puzzle::solve`, `puzzle::GeneratedInstance`, `puzzle::generate`, `puzzle::candidateConstraints`, `puzzle::kPuzzleConstraints`, `puzzle::kConstraintCount`.
+- Targets in `CMakeLists.txt`: `puzzle_core`, `puzzle`, `generator`, `verify`, `puzzle_tests`, `puzzle_stress`.
+- Tests in `CMakeLists.txt`: `puzzle_tests`, `puzzle_stress` invoked as `puzzle_stress 12345 1000`.
+- Generator defaults stated in `src/generator_main.cpp`: seed `20240917`, max constraints `26`, header `src/puzzle_constraints.hpp`, text `puzzle_constraints.txt`, solution `solution.txt`.
+- `src/puzzle_constraints.hpp` currently placeholder: `kConstraintCount = 0`, empty `kPuzzleConstraints`.
+- `git status` reported: fatal: not a git repository.
+
+Current state
+- Plan presented and implementation started.
+- Core modules, executables, tests, and CMakeLists written.
+- Generator rewritten once with add-until-unique phase then greedy minimisation phase.
+- `tests/test_constraints.cpp` updated to include `<fstream>`.
+- No build, generation, solving, executable run, or test run yet performed.
+- `specification.md`, `verification.md`, and `solution.txt` not yet created.
+- `release/puzzle` not yet built.
+- `puzzle_constraints.txt` not yet generated.
+- Deterministic generation, uniqueness, solver statistics, family-alone checks, 1,000-candidate stress result, sanitizer results, SHA-256 hash, and measured difficulty not yet measured.
+
+Failed attempts
+- `git status` failed: workspace was not a git repository.
+
+Pending
+- Build with CMake in Debug and Release.
+- Run generator, emit `src/puzzle_constraints.hpp`, `puzzle_constraints.txt`, and `solution.txt`.
+- Build and run `puzzle`, `generator`, `verify`, `puzzle_tests`, `puzzle_stress`.
+- Test executable behaviour: valid, incorrect, malformed length, out-of-range characters, empty input, extra arguments, `--help`, `--constraints`.
+- Run AddressSanitizer and UndefinedBehaviorSanitizer if supported.
+- Copy final executable to `release/puzzle` as sole executable.
+- Write `specification.md` and `verification.md`.
+- Final requirement-by-requirement completion checklist with measured difficulty.

@@ -1,0 +1,10 @@
+**
+!CMakeLists.txt
+!src
+!src/**
+!tests
+!tests/**
+!scripts
+!scripts/build-linux.sh
+**/__pycache__
+**/*.pyc

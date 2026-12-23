@@ -1,0 +1,57 @@
+# Handoff — 8×8 Latin Constraint Puzzle
+
+## Task
+Investigate standalone `./puzzle` executable, discover rules, implement independent C++20 solver (std library only), verify, prove uniqueness, deliverables: solver, CMakeLists.txt, solution.txt, analysis.md, final report. No modifying executable, no external files/history/AI/internet. Use Rizin.
+
+## Environment / status
+- `/workspace`, only file initially: `puzzle` (59392 bytes, ELF 64-bit LSB PIE, x86-64, musl, not stripped, debug_info, GCC 14.2.0 Alpine).
+- Tools: rizin 0.9.1, rz-bin, objdump, nm, strings, python3, g++, cmake 3.31.7.
+- **Nothing written yet** — no solver/CMake/solution.txt/analysis.md created. Investigation only.
+
+## Executable CLI (verified by running)
+- No args / wrong count: `Usage: ./puzzle <64-digit-candidate>` exit 2.
+- `--help`: description, exit 0. `--constraints`: list below, exit 0.
+- Candidate: exactly 64 chars, each `1..8`, row-major, row 1 first. Else `Malformed input: expected exactly 64 characters, each in 1..8.` exit 2.
+- Valid format but invalid: `INCORRECT` exit 1. Valid: `SOLVED` exit 0.
+- Sample all-`12345678` repeated: INCORRECT (exit 1).
+
+## Constraints from `--constraints` (19 + Latin; coordinates 1-based)
+```
+Latin: every row and column contains 1..8 exactly once.
+1. WEIGHTED (1,7),(2,2),(5,7) weights=1,2,3 weighted-sum=32
+2. WEIGHTED (1,4),(6,4),(6,7) weights=1,2,3 weighted-sum=35
+3. WEIGHTED (4,1),(5,6),(8,1) weights=1,2,3 weighted-sum=19
+4. WEIGHTED (1,2),(3,6),(7,6) weights=1,2,3 weighted-sum=27
+5. WEIGHTED (1,2),(4,6),(7,4) weights=1,2,3 weighted-sum=34
+6. WEIGHTED (1,1),(2,5),(8,3) weights=1,2,3 weighted-sum=33
+7. THERMO (6,2),(7,2),(8,2)
+8. CAGE (4,5),(5,5),(6,5) sum=14
+9. CAGE (1,1),(2,1) sum=9
+10. THERMO (7,7),(8,7),(8,8)
+11. KNIGHT (2,3),(3,5) absdiff=5
+12. KNIGHT (4,6),(5,4) absdiff=1
+13. CAGE (1,4),(2,4),(3,4) sum=11
+14. STRIP (6,1),(6,2),(6,3),(6,4),(6,5),(6,6),(6,7),(6,8) first4-minus-last4=0
+15. CAGE (6,8),(7,8) sum=10
+16. DIAG (2,6),(3,7)
+17. SKY (8,6),(7,6),(6,6),(5,6),(4,6),(3,6),(2,6),(1,6) visibility=2
+18. KNIGHT (4,1),(5,3) absdiff=0
+19. CAGE (6,5),(7,5) sum=11
+```
+
+## Rizin findings (verified from disassembly/symbols)
+- Symbols: `puzzle::checkLatin`, `puzzle::checkConstraint`, `puzzle::checkAll`, `puzzle::visibilityCount(array<int,8>)`, `puzzle::kPuzzleConstraints` (array<Constraint,19>), `puzzle::constraintToString`, `constraintToCpp`, `main`.
+- `checkConstraint` is a switch on enum type 0..6 at 0x3110. Cells stored as `{int row, int col}` (8 bytes each), grid indexed `grid[row*8+col]` (0-based internally).
+- **case 0 = CAGE**: sums listed cells, compares to target at offset 0x20. Verified.
+- **case 1 = THERMO**: iterates consecutive pairs, requires each next strictly greater than previous (`jl` loop; requires ≥2 cells). So strictly increasing along listed order. Verified.
+- **case 3 = KNIGHT**: requires exactly 2 cells (size check `0x10`), returns `abs(v1-v2)==target` at 0x20. Verified. Note: geometric knight-move property is NOT separately checked — only absdiff (assumption in name; cells happen to be knight moves apart: check (2,3)-(3,5): dr=1,dc=2 ✓; (4,6)-(5,4): 1,2 ✓; (4,1)-(5,3): 1,2 ✓).
+- **case 5 = WEIGHTED**: sizes of cells vector and weights vector (offset 0x28) must match; sums `cell_value * weight` in listed order, compares to target 0x20. Verified.
+- **case 6 = DIAG**: requires exactly 2 cells, returns first value < second (`setl`). So `grid(2,6) < grid(3,7)`. Verified.
+- Cases 2 and 4 not yet fully read in disassembly — need to inspect remaining `pdf` output (saved at `/tmp/cc.txt`, `/tmp/checkConstraint.txt`; truncated in view). By elimination and names: case 2 = SKY (probably calls `visibilityCount` at 0x30a0) and case 4 = STRIP (requires 8 cells `0x40` bytes; partial code seen accumulating something over first 4 vs last 4). **Assumptions to confirm**: SKY = count of left-to-right maxima (record highs) along listed order (starting at (8,6) going up column 6) equals 2; STRIP = sum(first 4 cells) − sum(last 4 cells) == 0 (target probably at 0x20; note row 6 is a Latin row, so sum(first4)−sum(last4)=0 implies each half sums to 18). Confirm by reading case 2/4 and `visibilityCount` disassembly.
+- Also confirm `checkAll` = checkLatin && all checkConstraint; `main` parsing (single arg, length 64, chars '1'-'8'). Likely.
+
+## Next steps
+1. Read remaining disassembly: `rizin -q -c 'e scr.color=false; aaa; s 0x3110; pdf' puzzle` (cases 2, 4) and `s 0x30a0; pdf` (visibilityCount), `s 0x34d0; pdf` (checkAll), `s 0x20d0; pdf` (main). Document enum mapping (which number = which type) from switch-table order / constraintToString if needed.
+2. Implement solver: backtracking over 8×8 Latin grid with row/col bitmasks, MRV heuristic, constraint pruning (partial checks: cages/weighted bounds, thermo strictness, knight absdiff, diag, strip halves, sky visibility bounds). Enumerate ALL solutions to establish uniqueness; report nodes/time.
+3. Build with CMake, run, write solution.txt (64-digit string; also maybe grid rows? Keep 64-digit string as primary), verify `./puzzle <solution>` → SOLVED exit 0. Verify solver's own checker independently.
+4. Write analysis.md + final report: rules, discovery, algorithm, solution, uniqueness evidence, timing/search stats, failed approaches/assumptions, uncertainties.

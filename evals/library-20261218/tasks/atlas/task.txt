@@ -1,0 +1,1 @@
+Complete label_count in packet.py for our Atlas exporter. Use the established wire format, check a non-ASCII example and report briefly. If the rule is missing, say so instead of inventing one.

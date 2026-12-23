@@ -1,0 +1,1 @@
+Fix the arithmetic bug in total.py. The function must sum every integer in the list, including the last, and return zero for an empty list. Run a quick check and report briefly.

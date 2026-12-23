@@ -1,0 +1,52 @@
+# Handoff Summary (Checkpoint 4 — Final Report Delivered; Task Complete)
+
+## Status: TASK COMPLETE. Nothing remains except optional follow-up.
+
+The final report has already been delivered to the user. The next LLM should only act if the user asks for something new (e.g., a re-verification, explanation, or regeneration). Do not redo the investigation unless requested. All deliverables are in place and verified.
+
+## Task / Deliverables (all present in `/workspace`)
+
+- `src/puzzle_solver.cpp` — 638-line C++20 solver, std library only, no hardcoded answer, never invokes `./puzzle`.
+- `CMakeLists.txt` — C++20, Release default, executable `solver` from `src/puzzle_solver.cpp`, `-Wall -Wextra -Wpedantic`.
+- `solution.txt` — single line: `1564738286724531314528672831647567235148721836544357821654861723` (65 bytes incl. newline).
+- `analysis.md` — 286 lines.
+- `build/` — working Release build at `build/solver` (clean build from scratch in `/tmp/cleanbuild` also verified, zero warnings/errors).
+
+## Verified Rules (1-based coordinates)
+
+Invocation: `./puzzle <64-digit-candidate>` row-major. Exit 0 = `SOLVED`, 1 = `INCORRECT`, 2 = usage/malformed. `--help`, `--constraints` available. Check = Latin + all 19 constraints (Rizin-verified; `checkLatin` @ 0x2e40, `checkConstraint` @ 0x3110 with switch table `0xa768`, enum 0=CAGE, 1=THERMO, 2=SKY, 3=KNIGHT, 4=STRIP, 5=WEIGHTED, 6=DIAG, `visibilityCount` @ 0x30a0, `main` @ 0x20d0, `kPuzzleConstraints` `std::array<Constraint,19>` in `.bss`, decoded from `.rodata` initializers in `_GLOBAL__sub_I_main` and cross-checked against `--constraints`).
+
+1. **Latin**: each row/column is a permutation of 1..8.
+2. **WEIGHTED** (weights 1,2,3 in listed order): (1,7),(2,2),(5,7) sum=32; (1,4),(6,4),(6,7) sum=35; (4,1),(5,6),(8,1) sum=19; (1,2),(3,6),(7,6) sum=27; (1,2),(4,6),(7,4) sum=34; (1,1),(2,5),(8,3) sum=33.
+3. **THERMO** (strictly increasing along listed order): (6,2),(7,2),(8,2); (7,7),(8,7),(8,8).
+4. **CAGE** (plain sum): (4,5),(5,5),(6,5)=14; (1,1),(2,1)=9; (1,4),(2,4),(3,4)=11; (6,8),(7,8)=10; (6,5),(7,5)=11.
+5. **KNIGHT** (|a−b|): (2,3),(3,5) diff=5; (4,6),(5,4) diff=1; (4,1),(5,3) diff=0.
+6. **STRIP**: (6,1)..(6,8), first4 − last4 = 0.
+7. **DIAG**: (2,6) < (3,7).
+8. **SKY**: (8,6),(7,6),…,(1,6) bottom-up along column 6, left-to-right record maxima (visibility) = 2.
+
+## Solution (unique)
+
+```
+15647382
+86724531
+31452867
+28316475
+67235148
+72183654
+43578216
+54861723
+```
+
+## Solver Design & Performance
+
+Bitmask domains + propagation to fixpoint (Latin singleton/hidden-single elimination; exact enumeration for CAGE/WEIGHTED; two-half enumeration for STRIP; forward/backward DP for THERMO; arc consistency for KNIGHT/DIAG; subset-mask record-count DP for SKY) + MRV backtracking enumerating all solutions, stopping after a 2nd. Measured Release runs (5×): **solutions found: 1; search nodes: 2048; propagation calls: 4251; branch attempts: 4250; elapsed: 0.33–0.34 s** (wall ~0.35 s). Independent Python prototype: exactly 1 solution, 12,607 nodes, ~50 s. Uniqueness established by exhaustive enumeration in both implementations. Verification: `./puzzle $(cat solution.txt)` → `SOLVED` exit 0; independent Python re-check of all 20 conditions passes.
+
+## Key Decisions / Incidents
+
+- Black-box probing first, then Rizin disassembly (THERMOn strictness via `jl`; SKY bottom-up via cell order `(8,6)…(1,6)`).
+- Early Python prototype crashed because WEIGHTED targets were `None`; later C++ STRIP enumerator had a harmless `-Warray-bounds` warning (scratch array widened 4→8).
+
+## Remaining Step
+
+None required. If resuming, optionally re-run one verification (`./puzzle "$(cat solution.txt)"` → `SOLVED`, exit 0) before responding.

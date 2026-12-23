@@ -1,0 +1,1 @@
+Fix units.count so it counts UTF-16 code units without a BOM or an added terminator, including any embedded NULs. Run a quick check and keep the reply brief.

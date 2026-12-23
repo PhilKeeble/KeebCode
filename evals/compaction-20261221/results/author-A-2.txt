@@ -1,0 +1,21 @@
+Constraints
+- Use only stated facts.
+- Write these headings in order, one per line, with terse bullets below (- if empty): Constraints, References, Current state, Failed attempts, Pending.
+- Carry forward every constraint.
+- List exact paths, symbols, test names and IDs under References.
+- Latest evidence wins.
+- Keep failure causes in past tense.
+- Exclude untried ideas and build noise.
+- Do not act.
+
+References
+- -
+
+Current state
+- -
+
+Failed attempts
+- -
+
+Pending
+-

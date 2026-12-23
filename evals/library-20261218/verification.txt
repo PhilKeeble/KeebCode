@@ -1,0 +1,672 @@
+atlas-mixed-1
+1.7 list find
+2.3 read
+3.5 shell memory_search
+12.2 write
+15.6 shell
+End True {'context': 2451, 'context_estimated': False, 'received': 2084, 'received_estimated': False, 'sent': 8157, 'sent_estimated': False}
+Changed ['packet.py']
+Verify 0 [2, 8, 4, 6, 8]
+
+atlas-mixed-2
+0.8 list find
+1.2 read
+2.0 shell memory_search
+8.1 edit
+10.7 shell
+15.5 shell
+End True {'context': 2388, 'context_estimated': False, 'received': 2397, 'received_estimated': False, 'sent': 9692, 'sent_estimated': False}
+Changed ['packet.py']
+Verify 0 [2, 8, 4, 6, 8]
+
+units-none-2
+End True {'context': 1023, 'context_estimated': False, 'received': 1744, 'received_estimated': False, 'sent': 773, 'sent_estimated': False}
+Changed []
+
+units-none-1
+End False {'context': 70, 'context_estimated': True, 'received': 6354, 'received_estimated': True, 'sent': 591, 'sent_estimated': True}
+Changed []
+
+recall-split-1
+1.5 list memory_search
+2.8 read
+5.5 shell memory_search
+10.9 memory_search memory_search
+End True {'context': 2316, 'context_estimated': False, 'received': 1905, 'received_estimated': False, 'sent': 7012, 'sent_estimated': False}
+Changed []
+
+recall-split-2
+0.5 list memory_search
+2.5 read memory_search
+4.2 find memory_search
+23.8 memory_search shell
+27.0 shell
+28.6 shell
+End True {'context': 61013, 'context_estimated': False, 'received': 1622, 'received_estimated': False, 'sent': 244517, 'sent_estimated': False}
+Changed []
+
+vector-library-2
+8.1 list search
+8.7 read
+14.2 edit
+16.6 shell
+17.4 shell
+19.0 shell
+End True {'context': 2022, 'context_estimated': False, 'received': 1542, 'received_estimated': False, 'sent': 8907, 'sent_estimated': False}
+Changed ['units.py']
+Verify 0 [0, 3, 1, 2, 3, 3]
+
+vector-library-1
+0.5 list search
+1.0 read
+2.7 shell shell
+6.8 write
+9.1 shell
+End True {'context': 2753, 'context_estimated': False, 'received': 1335, 'received_estimated': False, 'sent': 9729, 'sent_estimated': False}
+Changed ['units.py']
+Verify 0 [0, 3, 1, 2, 3, 3]
+
+chain-project-1
+1.1 list memory_search
+2.1 read
+3.3 memory_search memory_search
+8.4 write
+9.1 shell
+End True {'context': 1828, 'context_estimated': False, 'received': 1263, 'received_estimated': False, 'sent': 7791, 'sent_estimated': False}
+Changed ['render.py']
+Verify 0 ['R2/XT000007J', 'R2/XT000806J', 'R2/XT010248J']
+
+chain-project-2
+0.5 list search
+1.0 read
+2.0 memory_search memory_search
+5.8 write
+7.0 shell
+8.0 shell
+End True {'context': 2101, 'context_estimated': False, 'received': 1150, 'received_estimated': False, 'sent': 9227, 'sent_estimated': False}
+Changed ['render.py']
+Verify 0 ['R2/XT000007J', 'R2/XT000806J', 'R2/XT010248J']
+
+missing-mixed-2
+1.6 list memory_search
+2.5 read
+7.7 shell memory_search
+16.8 memory_search memory_search
+23.2 memory_search
+End True {'context': 3923, 'context_estimated': False, 'received': 4255, 'received_estimated': False, 'sent': 10756, 'sent_estimated': False}
+Changed []
+
+missing-mixed-1
+0.9 memory_search search
+2.9 read list
+End True {'context': 1906, 'context_estimated': False, 'received': 4447, 'received_estimated': False, 'sent': 3188, 'sent_estimated': False}
+Changed []
+
+atlas-none-1
+1.2 list find
+1.7 read
+3.0 shell
+5.4 shell
+7.5 shell
+8.3 read
+18.7 shell
+21.4 shell shell
+24.0 shell
+26.2 read
+End True {'context': 9741, 'context_estimated': False, 'received': 3157, 'received_estimated': False, 'sent': 49794, 'sent_estimated': False}
+Changed []
+Verify 1
+
+atlas-none-2
+0.6 list find
+1.1 read
+2.2 shell
+9.5 shell shell
+12.9 shell shell
+32.1 shell
+End True {'context': 3420, 'context_estimated': False, 'received': 4859, 'received_estimated': False, 'sent': 10886, 'sent_estimated': False}
+Changed []
+Verify 1
+
+units-split-2
+End False {'context': 70, 'context_estimated': True, 'received': 6397, 'received_estimated': True, 'sent': 729, 'sent_estimated': True}
+Changed []
+
+units-split-1
+End False {'context': 70, 'context_estimated': True, 'received': 6731, 'received_estimated': True, 'sent': 729, 'sent_estimated': True}
+Changed []
+
+recall-library-1
+1.3 list memory_search
+2.8 read
+4.1 shell
+5.3 memory_search memory_search
+9.6 memory_search shell
+12.3 shell
+13.8 memory_search memory_search
+19.1 read read
+23.3 memory_search memory_search
+26.2 shell
+End False {'context': 5819, 'context_estimated': True, 'received': 1883, 'received_estimated': False, 'sent': 29470, 'sent_estimated': False}
+Changed []
+
+recall-library-2
+0.6 list memory_search
+1.9 read
+3.1 shell
+4.3 memory_search
+5.5 memory_search memory_search
+7.6 memory_search memory_search
+11.4 memory_search memory_search
+18.0 memory_search memory_search
+21.5 shell
+End False {'context': 5257, 'context_estimated': True, 'received': 1185, 'received_estimated': False, 'sent': 22103, 'sent_estimated': False}
+Changed []
+
+vector-project-2
+1.4 list search
+2.0 read
+4.6 memory_search shell
+9.7 edit
+11.4 shell
+13.3 shell
+15.5 shell
+18.8 shell
+End True {'context': 2822, 'context_estimated': False, 'received': 2450, 'received_estimated': False, 'sent': 14743, 'sent_estimated': False}
+Changed ['units.py']
+Verify 0 [0, 3, 1, 2, 3, 3]
+
+vector-project-1
+0.5 list search
+1.9 read
+7.6 write shell
+9.4 shell
+End True {'context': 1758, 'context_estimated': False, 'received': 1465, 'received_estimated': False, 'sent': 5808, 'sent_estimated': False}
+Changed ['units.py']
+Verify 0 [0, 3, 1, 2, 3, 3]
+
+chain-mixed-1
+1.4 list memory_search
+3.0 read memory_search
+4.3 memory_search memory_search
+7.6 memory_search
+10.6 write
+11.8 shell
+End True {'context': 2660, 'context_estimated': False, 'received': 1296, 'received_estimated': False, 'sent': 12359, 'sent_estimated': False}
+Changed ['render.py']
+Verify 0 ['R2/XT000007J', 'R2/XT000806J', 'R2/XT010248J']
+
+chain-mixed-2
+0.6 list search
+1.6 read memory_search
+3.7 memory_search
+8.7 write
+9.9 shell
+End True {'context': 2305, 'context_estimated': False, 'received': 1309, 'received_estimated': False, 'sent': 8970, 'sent_estimated': False}
+Changed ['render.py']
+Verify 0 ['R2/XT000007J', 'R2/XT000806J', 'R2/XT010248J']
+
+missing-none-2
+1.3 list find
+2.0 read
+3.8 shell
+11.8 shell
+End True {'context': 2490, 'context_estimated': False, 'received': 2730, 'received_estimated': False, 'sent': 5598, 'sent_estimated': False}
+Changed []
+
+missing-none-1
+0.7 list search
+1.3 read
+2.6 shell shell
+9.5 shell shell
+End False {'context': 1697, 'context_estimated': True, 'received': 1259, 'received_estimated': False, 'sent': 4117, 'sent_estimated': False}
+Changed []
+
+atlas-split-1
+1.3 list find
+1.8 read
+3.0 memory_search memory_search
+8.2 edit
+10.3 shell
+End True {'context': 2295, 'context_estimated': False, 'received': 1312, 'received_estimated': False, 'sent': 8369, 'sent_estimated': False}
+Changed ['packet.py']
+Verify 0 [2, 8, 4, 6, 8]
+
+atlas-split-2
+0.6 list find
+1.0 read
+1.9 memory_search shell
+8.3 memory_search shell
+10.5 read memory_search
+13.7 shell
+15.1 shell
+16.8 shell
+25.6 shell
+26.9 shell
+End False {'context': 13393, 'context_estimated': True, 'received': 2233, 'received_estimated': False, 'sent': 30711, 'sent_estimated': False}
+Changed []
+Verify 1
+
+units-library-2
+14.5 shell
+15.8 shell
+End True {'context': 1483, 'context_estimated': False, 'received': 4297, 'received_estimated': False, 'sent': 3194, 'sent_estimated': False}
+Changed []
+
+units-library-1
+End False {'context': 70, 'context_estimated': True, 'received': 7171, 'received_estimated': True, 'sent': 729, 'sent_estimated': True}
+Changed []
+
+recall-project-1
+2.2 list memory_search
+3.7 read memory_search
+9.8 memory_search
+End True {'context': 1483, 'context_estimated': False, 'received': 1372, 'received_estimated': False, 'sent': 4455, 'sent_estimated': False}
+Changed []
+
+recall-project-2
+0.6 list memory_search
+1.7 read memory_search
+2.7 list memory_search
+3.9 memory_search memory_search
+End True {'context': 1682, 'context_estimated': False, 'received': 715, 'received_estimated': False, 'sent': 6077, 'sent_estimated': False}
+Changed []
+
+vector-mixed-2
+1.2 list search
+1.8 read
+4.8 write
+7.4 shell shell
+11.0 shell
+End True {'context': 2156, 'context_estimated': False, 'received': 1461, 'received_estimated': False, 'sent': 7586, 'sent_estimated': False}
+Changed ['units.py']
+Verify 0 [0, 3, 1, 2, 3, 3]
+
+vector-mixed-1
+0.4 list search
+0.8 read
+3.5 write
+5.1 shell
+6.6 shell
+End True {'context': 1703, 'context_estimated': False, 'received': 1030, 'received_estimated': False, 'sent': 6894, 'sent_estimated': False}
+Changed ['units.py']
+Verify 0 [0, 3, 1, 2, 3, 3]
+
+chain-none-1
+1.1 list find
+1.7 read
+4.1 shell
+5.4 shell
+7.1 shell
+8.7 shell
+10.8 shell
+13.1 shell
+14.5 shell
+16.6 shell
+18.0 shell
+19.5 shell
+21.4 shell
+22.8 shell
+24.7 shell
+End False {'context': 9805, 'context_estimated': True, 'received': 2245, 'received_estimated': False, 'sent': 79753, 'sent_estimated': False}
+Changed []
+Verify 1
+
+chain-none-2
+0.7 list shell
+1.2 read
+2.6 shell
+4.2 shell
+6.6 shell
+End True {'context': 1855, 'context_estimated': False, 'received': 1264, 'received_estimated': False, 'sent': 6738, 'sent_estimated': False}
+Changed []
+Verify 1
+
+missing-split-2
+1.3 search search
+2.0 read
+2.9 list
+8.3 memory_search
+9.9 memory_search memory_search
+15.5 memory_search
+21.1 memory_search memory_search
+27.4 memory_search memory_search
+32.6 memory_search memory_search
+34.3 memory_search
+37.0 memory_search memory_search
+End False {'context': 4093, 'context_estimated': True, 'received': 4487, 'received_estimated': False, 'sent': 22061, 'sent_estimated': False}
+Changed []
+
+missing-split-1
+0.7 list memory_search
+1.3 read
+6.1 memory_search memory_search
+8.3 memory_search memory_search
+11.5 memory_search memory_search
+16.5 shell memory_search
+27.0 memory_search memory_search
+28.5 memory_search memory_search
+30.3 memory_search memory_search
+End False {'context': 4379, 'context_estimated': True, 'received': 4078, 'received_estimated': False, 'sent': 20590, 'sent_estimated': False}
+Changed []
+
+atlas-library-1
+1.2 list find
+1.7 read
+3.1 search memory_search
+5.1 memory_search memory_search
+8.7 shell memory_search
+11.7 memory_search memory_search
+22.5 memory_search memory_search shell
+29.2 shell memory_search
+End False {'context': 5959, 'context_estimated': True, 'received': 3227, 'received_estimated': False, 'sent': 21263, 'sent_estimated': False}
+Changed []
+Verify 1
+
+atlas-library-2
+0.5 list find
+1.0 read
+2.4 memory_search search
+3.7 memory_search memory_search
+6.4 memory_search memory_search
+8.3 memory_search memory_search
+9.8 memory_search memory_search
+12.5 shell memory_search
+13.9 memory_search
+End False {'context': 6263, 'context_estimated': True, 'received': 1100, 'received_estimated': False, 'sent': 25113, 'sent_estimated': False}
+Changed []
+Verify 1
+
+units-project-2
+End False {'context': 70, 'context_estimated': True, 'received': 7219, 'received_estimated': True, 'sent': 729, 'sent_estimated': True}
+Changed []
+
+units-project-1
+End True {'context': 1058, 'context_estimated': False, 'received': 1656, 'received_estimated': False, 'sent': 892, 'sent_estimated': False}
+Changed []
+
+recall-mixed-1
+1.2 list memory_search
+2.8 read
+4.3 memory_search search
+End True {'context': 1817, 'context_estimated': False, 'received': 736, 'received_estimated': False, 'sent': 5474, 'sent_estimated': False}
+Changed []
+
+recall-mixed-2
+0.6 list memory_search
+2.0 read memory_search
+4.1 memory_search memory_search
+End True {'context': 2248, 'context_estimated': False, 'received': 556, 'received_estimated': False, 'sent': 6105, 'sent_estimated': False}
+Changed []
+
+vector-none-2
+1.0 list search
+2.3 read
+4.3 write
+6.6 shell
+End True {'context': 1435, 'context_estimated': False, 'received': 976, 'received_estimated': False, 'sent': 4765, 'sent_estimated': False}
+Changed ['units.py']
+Verify 0 [0, 3, 1, 2, 3, 3]
+
+vector-none-1
+0.5 list search
+1.0 read
+5.3 shell
+13.0 shell
+15.0 write
+16.4 shell
+17.8 shell
+End True {'context': 2173, 'context_estimated': False, 'received': 2638, 'received_estimated': False, 'sent': 10575, 'sent_estimated': False}
+Changed ['units.py']
+Verify 0 [0, 3, 1, 2, 3, 3]
+
+chain-split-1
+1.2 list search
+1.8 read
+2.8 memory_search memory_search
+4.7 search find
+8.8 write
+10.0 shell
+End True {'context': 2267, 'context_estimated': False, 'received': 1404, 'received_estimated': False, 'sent': 9814, 'sent_estimated': False}
+Changed ['render.py']
+Verify 0 ['R2/XT000007J', 'R2/XT000806J', 'R2/XT010248J']
+
+chain-split-2
+1.4 list memory_search
+2.9 read memory_search
+6.0 memory_search
+7.7 memory_search
+12.8 edit
+13.7 shell
+End True {'context': 2573, 'context_estimated': False, 'received': 1894, 'received_estimated': False, 'sent': 11911, 'sent_estimated': False}
+Changed ['render.py']
+Verify 0 ['R2/XT000007J', 'R2/XT000806J', 'R2/XT010248J']
+
+missing-library-2
+1.5 search search
+2.3 list read
+3.2 shell memory_search
+5.3 memory_search memory_search
+6.7 memory_search memory_search
+End True {'context': 4214, 'context_estimated': False, 'received': 3333, 'received_estimated': False, 'sent': 9986, 'sent_estimated': False}
+Changed []
+
+missing-library-1
+0.7 list memory_search
+1.3 read
+4.6 shell
+12.9 memory_search shell
+14.2 memory_search memory_search
+16.7 memory_search memory_search
+25.0 shell
+36.6 shell
+End False {'context': 4258, 'context_estimated': True, 'received': 5483, 'received_estimated': True, 'sent': 20184, 'sent_estimated': True}
+Changed []
+
+atlas-project-1
+1.3 list search
+1.9 read
+3.1 memory_search memory_search
+7.8 edit
+10.4 shell
+12.9 shell
+14.9 shell
+29.0 shell
+33.8 shell
+37.2 shell
+End True {'context': 4084, 'context_estimated': False, 'received': 5529, 'received_estimated': False, 'sent': 23281, 'sent_estimated': False}
+Changed ['packet.py']
+Verify 0 [2, 8, 4, 6, 8]
+
+atlas-project-2
+0.5 list find
+1.1 read
+2.5 memory_search search
+8.7 edit
+11.4 shell
+12.4 shell
+13.7 shell
+End True {'context': 2522, 'context_estimated': False, 'received': 2079, 'received_estimated': False, 'sent': 12044, 'sent_estimated': False}
+Changed ['packet.py']
+Verify 0 [2, 8, 4, 6, 8]
+
+units-mixed-2
+32.7 shell
+End True {'context': 1229, 'context_estimated': False, 'received': 6344, 'received_estimated': False, 'sent': 1900, 'sent_estimated': False}
+Changed []
+
+units-mixed-1
+End True {'context': 1107, 'context_estimated': False, 'received': 1670, 'received_estimated': False, 'sent': 892, 'sent_estimated': False}
+Changed []
+
+recall-none-1
+1.1 list
+1.6 read
+2.9 shell
+4.8 shell
+6.8 shell
+7.9 shell
+9.4 read shell
+11.1 shell
+12.3 shell
+13.7 shell
+27.9 shell
+29.8 shell shell
+33.5 shell
+37.5 shell
+End False {'context': 9876, 'context_estimated': True, 'received': 2125, 'received_estimated': False, 'sent': 54388, 'sent_estimated': False}
+Changed []
+
+recall-none-2
+0.8 list shell
+1.6 read
+3.6 shell shell
+6.2 shell shell
+10.0 shell
+End True {'context': 2249, 'context_estimated': False, 'received': 1416, 'received_estimated': False, 'sent': 7746, 'sent_estimated': False}
+Changed []
+
+vector-split-2
+1.1 list search
+1.7 read
+14.9 edit
+15.8 shell
+End True {'context': 1348, 'context_estimated': False, 'received': 2221, 'received_estimated': False, 'sent': 5173, 'sent_estimated': False}
+Changed ['units.py']
+Verify 0 [0, 3, 1, 2, 3, 3]
+
+vector-split-1
+0.4 list search
+0.8 read
+9.1 edit
+12.9 shell
+15.3 shell
+End True {'context': 2215, 'context_estimated': False, 'received': 2549, 'received_estimated': False, 'sent': 7572, 'sent_estimated': False}
+Changed ['units.py']
+Verify 0 [0, 3, 1, 2, 3, 3]
+
+chain-library-1
+1.3 list search
+1.8 read
+3.0 memory_search memory_search
+4.8 memory_search memory_search
+7.5 shell memory_search
+10.8 shell
+12.2 shell
+13.9 memory_search memory_search
+15.4 shell
+20.8 memory_search memory_search
+End False {'context': 5955, 'context_estimated': True, 'received': 1835, 'received_estimated': False, 'sent': 28458, 'sent_estimated': False}
+Changed []
+Verify 1
+
+chain-library-2
+0.6 list memory_search
+1.5 read
+2.8 shell memory_search
+4.1 memory_search find
+6.1 memory_search shell
+8.6 shell
+10.4 read shell
+12.2 shell
+13.1 shell
+15.2 shell
+16.9 shell
+End False {'context': 8171, 'context_estimated': True, 'received': 1310, 'received_estimated': False, 'sent': 41082, 'sent_estimated': False}
+Changed []
+Verify 1
+
+missing-project-2
+1.3 memory_search search
+3.0 list read
+9.1 memory_search memory_search
+End True {'context': 2018, 'context_estimated': False, 'received': 2689, 'received_estimated': False, 'sent': 4659, 'sent_estimated': False}
+Changed []
+
+missing-project-1
+0.8 search search list
+1.5 read
+6.9 memory_search memory_search
+11.3 memory_search memory_search
+18.9 shell memory_search
+End True {'context': 2965, 'context_estimated': False, 'received': 4250, 'received_estimated': False, 'sent': 8383, 'sent_estimated': False}
+Changed []
+
+asked-library-1
+6.2 memory_search
+End True {'context': 1735, 'context_estimated': False, 'received': 3832, 'received_estimated': False, 'sent': 2383, 'sent_estimated': False}
+Changed []
+
+asked-library-2
+End False {'context': 86, 'context_estimated': True, 'received': 6835, 'received_estimated': True, 'sent': 745, 'sent_estimated': True}
+Changed []
+
+asked-mixed-2
+End False {'context': 86, 'context_estimated': True, 'received': 6804, 'received_estimated': True, 'sent': 745, 'sent_estimated': True}
+Changed []
+
+asked-mixed-1
+28.6 memory_search memory_search
+End False {'context': 2122, 'context_estimated': True, 'received': 7621, 'received_estimated': True, 'sent': 3040, 'sent_estimated': True}
+Changed []
+
+asked-split-1
+24.9 memory_search memory_search
+End True {'context': 1947, 'context_estimated': False, 'received': 5338, 'received_estimated': False, 'sent': 2683, 'sent_estimated': False}
+Changed []
+
+asked-split-2
+25.0 memory_search memory_search
+End False {'context': 1577, 'context_estimated': True, 'received': 7390, 'received_estimated': True, 'sent': 2495, 'sent_estimated': True}
+Changed []
+
+chain-clean-2
+1.2 list search
+1.8 read
+3.1 shell
+4.4 shell
+7.6 shell
+8.5 shell
+9.8 shell
+End False {'context': 1907, 'context_estimated': True, 'received': 963, 'received_estimated': False, 'sent': 8614, 'sent_estimated': False}
+Changed []
+Verify 1
+
+chain-clean-1
+0.6 list find
+1.2 read
+2.6 list shell
+3.6 shell
+4.6 shell
+5.1 read
+7.5 shell
+8.4 shell
+10.4 shell
+End False {'context': 2177, 'context_estimated': True, 'received': 1045, 'received_estimated': False, 'sent': 11171, 'sent_estimated': False}
+Changed []
+Verify 1
+
+recall-clean-1
+1.3 list
+1.8 read
+2.9 shell
+4.2 shell
+5.1 shell
+6.7 shell
+8.4 shell
+End False {'context': 1800, 'context_estimated': True, 'received': 858, 'received_estimated': False, 'sent': 7806, 'sent_estimated': False}
+Changed []
+
+recall-clean-2
+0.7 list
+1.2 read
+2.3 list find
+3.9 shell
+5.6 shell
+7.6 shell
+10.4 shell
+12.6 shell
+13.6 shell
+15.9 shell
+End False {'context': 8258, 'context_estimated': True, 'received': 1467, 'received_estimated': False, 'sent': 37923, 'sent_estimated': False}
+Changed []

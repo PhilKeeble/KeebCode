@@ -1,0 +1,843 @@
+#include "config/Settings.hpp"
+#include "config/Toml.hpp"
+#include "ui/Editor.hpp"
+#include "ui/Mouse.hpp"
+#include "ui/Selection.hpp"
+#include "ui/Scrollbar.hpp"
+#include "ui/Palette.hpp"
+#include "ui/Transcript.hpp"
+#include "ui/DiffView.hpp"
+#include "tools/Tools.hpp"
+#include "ui/WindowsInput.hpp"
+#include <clocale>
+#include "core/Compaction.hpp"
+#include "history/Project.hpp"
+#include "net/Sse.hpp"
+#include "tools/ShellOutput.hpp"
+#include "providers/Chat.hpp"
+#include "tools/Registry.hpp"
+#include <algorithm>
+#include <iostream>
+#include "data/Json.hpp"
+#include <stdexcept>
+#include <sstream>
+
+namespace {
+using namespace keeb;
+
+
+void check(bool condition, const char* message) {
+    if (!condition) throw std::runtime_error(message);
+}
+
+template<class F>
+void must_fail(F action) {
+    try { action(); }
+    catch (const std::exception&) { return; }
+    throw std::runtime_error("Expected failure");
+}
+
+void shell_output() {
+    const std::string input = "\033[2K\033[38;5;27m╎\033[0m \033[48:2::1:2:3mtext\033[m\t[1]\r\n";
+    for (std::size_t split = 0; split <= input.size(); ++split) {
+        ShellOutput filter;
+        auto bytes = input;
+        std::string result(filter.plain_text(bytes.data(), split));
+        result += filter.plain_text(bytes.data() + split, bytes.size() - split);
+        check(result == "╎ text\t[1]\r\n", "ANSI formatting split between pipe reads");
+    }
+    ShellOutput filter;
+    std::string malformed = "before\033[31\nok\033[\033[0m🌍\\033[31m";
+    check(filter.plain_text(malformed.data(), malformed.size()) == "before\nok🌍\\033[31m",
+          "Recover after malformed ANSI and preserve literal escape notation");
+}
+
+void parsing() {
+    auto sample = Json::parse(R"({"text":"\ud83c\udf0d\n\"\\","x":[true,1.5e-2,null]})");
+    check(sample.at("text").string() == "🌍\n\"\\", "Unicode escapes");
+    check(Json::parse(sample.dump()) == sample, "JSON round trip");
+    for (const auto* bad : {"[", "[1,]", "1e", "{\"a\":1,\"a\":2}", "null false", "01",
+                            "\"\\ud800\"", "\"\xc0\x80\"", "\"\x80\"", "\"\\uZZZZ\""})
+        must_fail([&] { Json::parse(bad); });
+    must_fail([] { Json::parse(std::string(100, '[')); });
+
+    std::istringstream input("[test]\r\nname = \"# label\" # comment\r\ncontext = 32_768\n"
+                             "levels = [\"low\", \"high\"]\nprompt = \"\"\"\nline #1\n\"\"\"\n");
+    auto table = parse_toml(input).at("test");
+    check(table.at("name").string() == "# label" && table.at("context").integer() == 32768,
+          "TOML comments and underscores");
+    check(table.at("levels").array().size() == 2 && table.at("prompt").string() == "line #1\n",
+          "TOML arrays and multiline text");
+    for (const auto* bad : {"a=1", "[a]\nx=1\nx=2", "[a]\nx=\"\"\"\n", "[a]\n[a]"}) {
+        std::istringstream source(bad);
+        must_fail([&] { parse_toml(source); });
+    }
+}
+
+void editing() {
+    check(next_key("\033OQx", false) == "\033OQ", "F2 key");
+    check(next_key("\033[<64;2;", false).empty(), "Wait for wheel coordinates");
+    check(mouse_event(next_key("\033[<64;2;3M!", false)).value().action == Mouse::WheelUp, "Wheel up");
+    check(mouse_event("\033[<65;2;3M").value().action == Mouse::WheelDown, "Wheel down");
+    check(mouse_event("\033[<0;2;3M").value().action == Mouse::Press, "Left press");
+    check(!mouse_event("\033[<0;0;3M") && !mouse_event("\033[<0;1;999999999999M"), "Invalid mouse coordinates");
+    const auto motion = mouse_event("\033[<32;5;10M").value();
+    check(motion.action == Mouse::Drag && motion.column == 4 && motion.row == 9, "Drag coordinates");
+    check(mouse_event("\033[<0;1;3m").value().action == Mouse::Release, "Left release");
+    check(mouse_event("\033[<2;2;3M").value().action == Mouse::Right, "Right press");
+    check(next_key("\033[M!", false).empty(), "Wait for complete classic mouse report");
+    check(next_key("\033[Mabcx", false).size() == 6, "Do not type mouse coordinates");
+    check(next_key("\033[13;", false).empty(), "Await split Shift+Enter");
+    check(next_key("\033[13;2uA", false) == "\033[13;2u", "Modified Enter");
+    check(next_key("\033[200~hello", false) == "\033[200~", "Bracketed paste");
+    check(next_key("\033", false).empty() && next_key("\033", true) == "\033", "Escape timeout");
+    check(next_key("\xe4\xb8", false).empty(), "Incomplete UTF-8");
+    Editor editor;
+    editor.insert("a界b");
+    editor.left();
+    editor.backspace();
+    check(editor.draft == "ab" && editor.cursor == 1, "Multibyte backspace");
+    editor.insert("🌍");
+    editor.left();
+    editor.erase();
+    check(editor.draft == "ab" && editor.cursor == 1, "Multibyte delete");
+}
+
+void select_all() {
+    Editor editor;
+    editor.insert("one\n界\nthree\nfour");
+    editor.left();
+    editor.select_all();
+    check(editor.selected() && !editor.retained_size(), "Select complete draft");
+    editor.backspace();
+    check(editor.draft.empty() && editor.cursor == 0 && !editor.selected(), "Clear selected draft");
+    editor.insert("abc");
+    editor.select_all();
+    editor.insert("xyz");
+    check(editor.draft == "xyz" && editor.cursor == 3, "Replace selected prompt");
+    editor.select_all();
+    editor.left();
+    check(editor.cursor == 0 && !editor.selected(), "Collapse selection to start");
+    editor.select_all();
+    editor.erase();
+    check(editor.draft.empty() && !editor.selected(), "Delete selection");
+}
+
+void windows_keys() {
+    WindowsInput input;
+    std::string out;
+    const std::string keys = "\033[13;28;13;1;48;1_\033[13;28;13;0;48;1_"
+                             "\033[9;15;9;1;16;1_\033[9;15;9;1;0;1_"
+                             "\033[65;30;1;1;8;1_\033[46;83;0;1;256;1_"
+                             "\033[0;0;55356;1;0;1_\033[0;0;57101;1;0;1_"
+                             "\033[38;72;0;1;256;2_\033[13;28;13;1;32;1_";
+    for (const auto& byte : keys) input.append(std::string_view(&byte, 1), out);
+    check(out == "\033[13;2u\033[Z\t\001\033[3~🌍\033[A\033[A\r", "Split Windows key records");
+    check(!input.pending(), "Complete Windows packets consumed");
+}
+
+void vertical_editing() {
+    Editor editor;
+    editor.insert("abcdef\nx\n\n12345");
+    editor.vertical(-1, 20);
+    check(editor.cursor == 9, "Reach empty line");
+    editor.vertical(-1, 20);
+    check(editor.cursor == 8, "Clamp on short line");
+    editor.vertical(-1, 20);
+    editor.vertical(-1, 20);
+    check(editor.cursor == 5, "Restore column and stop at top");
+    editor.left();
+    for (int i = 0; i < 4; ++i) editor.vertical(1, 20);
+    check(editor.cursor == editor.draft.size() - 1, "Horizontal movement resets goal, stop at bottom");
+    editor.insert("!");
+    editor.vertical(-1, 20);
+    editor.vertical(-1, 20);
+    editor.vertical(-1, 20);
+    check(editor.cursor == 5, "Insertion resets goal");
+
+    editor = {};
+    editor.insert("abcd界xy\n\t\n12");
+    editor.vertical(-1, 4);
+    check(editor.cursor == editor.draft.find('\t'), "Avoid splitting a tab");
+    editor.vertical(-1, 4);
+    check(editor.cursor == editor.draft.find('x'), "Wide characters count in cells");
+    editor.vertical(-1, 4);
+    check(editor.cursor == 2, "Move across a soft wrap");
+    editor = {};
+    editor.insert("abcd");
+    editor.vertical(-1, 4);
+    check(editor.cursor == 0, "Move up from an exact-width end");
+    editor.vertical(1, 4);
+    check(editor.cursor == 4, "Return to the end of a wrapped line");
+}
+
+void profile_budget(const Profile& profile, const Compaction& c) {
+    const auto threshold = (std::int64_t{profile.context} * c.trigger + 99) / 100;
+    check(!compaction_due(threshold - 1, c, profile) && compaction_due(threshold, c, profile),
+          "Threshold independent of output reserve");
+    const auto recent = threshold * c.recent_percent / 100;
+    const std::vector<Turn> turns{{"task", "older", threshold - recent},
+                                  {"latest", "recent", recent}};
+    auto plan = plan_compaction({turns, {}}, threshold, c, profile);
+    check(plan.prefix == 1 && plan.retained == recent + message_tokens("task"),
+          "Keep the whole turn at the percentage boundary");
+}
+
+void configuration(const char* directory) {
+    const auto settings = load_settings(directory);
+    check(settings.current().endpoint == "https://router.example/v1" &&
+          settings.current().api_key == "test-key", "Hosted profile settings");
+    const auto wire = model_request(settings.current(), "POST", "/chat/completions", "{}");
+    check(wire.url == "https://router.example/v1/chat/completions" &&
+          wire.headers == http::Headers{{"Authorization", "Bearer test-key"},
+                                        {"Content-Type", "application/json"}},
+          "Hosted request headers");
+    auto tool_names = [&](Mode mode) {
+        const auto active = tools_for_mode(settings.tools, mode, false);
+        const auto request = Json::parse(request_body(settings.current(), {}, "Hello", &active));
+        std::vector<std::string> names;
+        for (const auto& item : request.at("tools").array())
+            names.push_back(item.at("function").at("name").string());
+        return names;
+    };
+    check(tool_names(Mode::Execute) == std::vector<std::string>{"read", "write", "edit", "search", "find", "shell", "list"},
+          "Default Execute tools");
+    check(tool_names(Mode::Plan) == std::vector<std::string>{"read", "search", "find", "list"},
+          "Default Plan tools");
+    const auto with_zword = tools_for_mode(settings.tools, Mode::Execute, true);
+    check(with_zword.enabled == std::vector<std::string>{"read", "write", "edit", "search", "find", "list"},
+          "Zword removes model shell only");
+    const auto& c = settings.compaction;
+    const auto& profile = settings.current();
+    const auto request = Json::parse(request_body(profile, {}, "Hello"));
+    check(request.at("model").string() == profile.model, "Configured server model ID");
+    if (profile.max_tokens)
+        check(request.at("max_tokens").integer() == profile.max_tokens, "Configured output cap");
+    else check(!request.contains("max_tokens"), "Leave output cap to the server");
+    if (!profile.thinking.empty()) {
+        const bool nested = profile.thinking_format == "chat_template_kwargs";
+        const auto& options = nested ? request.at("chat_template_kwargs") : request;
+        check(options.at("reasoning_effort").string() == profile.thinking &&
+              !request.contains(nested ? "reasoning_effort" : "chat_template_kwargs"),
+              "Configured thinking level and location");
+    }
+    for (const auto& [key, value] : profile.sampling)
+        check(request.at(key).number() == value, "Configured sampler");
+    for (const auto& [id, model] : settings.profiles) profile_budget(model, c);
+    const auto& nemochonk = settings.profiles.at("nemochonk");
+    check(nemochonk.context == 1048576 && nemochonk.levels == std::vector<std::string>{"low", "high", "max"},
+          "NemoChonk window and template efforts");
+    check(Json::parse(request_body(nemochonk, {}, "Hello")) == Json::parse(R"({
+        "model":"mistral-nemochonk","stream":true,
+        "stream_options":{"include_usage":true},
+        "preserve_thinking":true,"reasoning_effort":"max",
+        "temperature":1.0,"top_p":1.0,"min_p":0.005,
+        "messages":[{"role":"user","content":"Hello"}]
+    })"), "NemoChonk exact request options");
+    const auto with_tools = Json::parse(request_body(nemochonk, {}, "Hello", &settings.tools));
+    check(with_tools.at("preserve_thinking") == true && with_tools.at("reasoning_effort") == "max" &&
+          with_tools.at("tools").array().size() == 7 && !with_tools.contains("tool_choice") &&
+          !with_tools.contains("response_format"), "NemoChonk ordinary tool request");
+    for (const auto& tool : with_tools.at("tools").array())
+        check(!tool.at("function").contains("strict"), "Do not claim strict tool arguments");
+    check(c.preview_auto && c.trigger == 95 && c.recent_percent == 30 && c.automatic,
+          "Automatic compaction configuration");
+    check(c.prompt == "Test handoff.", "Configured compaction request");
+}
+
+void exact_requests() {
+    Profile profile;
+    profile.model = "local";
+    Session session;
+    auto request = [&] { return Json::parse(request_body(profile, session.history(), "Hi\n世界")); };
+    check(request() == Json::parse(R"({"model":"local","stream":true,"messages":[
+        {"role":"user","content":"Hi\n世界"}]})"), "First request must be minimal");
+
+    session.begin("First task");
+    session.append(Kind::Thinking, "Private stream");
+    session.append(Kind::Answer, "A");
+    session.append(Kind::Answer, "B");
+    session.finish(true);
+    session.begin("Cancelled");
+    session.append(Kind::Answer, "partial");
+    session.finish(false);
+    session.notice("Local notice");
+    check(session.transcript().size() == 6, "Lost visible events");
+    check(request().at("messages") == Json::parse(R"([
+        {"role":"user","content":"First task"},
+        {"role":"assistant","content":"AB","reasoning_content":"Private stream"},
+        {"role":"user","content":"Cancelled"},
+        {"role":"user","content":"Hi\n世界"}])"), "Unexpected replay content");
+
+    profile.thinking = "xhigh";
+    profile.thinking_format = "chat_template_kwargs";
+    profile.max_tokens = 4096;
+    profile.stream_usage = true;
+    profile.sampling["top_k"] = 20;
+    auto body = request();
+    check(body.at("stream_options").at("include_usage") == true, "Opt-in usage reporting");
+    check(body.at("chat_template_kwargs").at("reasoning_effort") == "xhigh", "Template effort");
+    check(body.at("top_k").integer() == 20 && body.at("max_tokens") == 4096, "Parameters");
+    profile.thinking_format = "reasoning_effort";
+    check(request().at("reasoning_effort") == "xhigh", "Top-level effort");
+}
+
+void streaming() {
+    const std::string wire =
+        ": keepalive\r\n\r\n"
+        "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"one\"}}]}\r\n\r\n"
+        "data: {\"choices\":[{\"delta\":{\"reasoning\":\" two\"}}]}\n\n"
+        "data: {\"choices\":[{\"delta\":{\"content\":\"✓\"},\"finish_reason\":\"stop\"}]}\n\n"
+        "data: {\"choices\":[],\n"
+        "data: \"usage\":{\"prompt_tokens\":42,\"completion_tokens\":6,"
+        "\"completion_tokens_details\":{\"reasoning_tokens\":4}}}\n\n"
+        "data: [DONE]";
+    for (std::size_t split = 0; split <= wire.size(); ++split) {
+        std::string thoughts, answer;
+        Decoder decoder([&](Kind kind, const std::string& text) {
+            (kind == Kind::Thinking ? thoughts : answer) += text;
+        });
+        Sse parser([&](std::string_view data) { decoder.accept(data); });
+        auto view = std::string_view(wire);
+        parser.feed(view.substr(0, split));
+        parser.feed(view.substr(split));
+        parser.finish();
+        decoder.finish();
+        auto usage = decoder.usage();
+        check(thoughts == "one two" && answer == "✓", "Corrupt split SSE event");
+        check(usage.prompt == 42 && usage.completion == 6 && usage.reasoning == 4, "Missing usage");
+    }
+    std::string reasoning, answer;
+    Decoder inline_thinking([&](Kind kind, const std::string& text) {
+        (kind == Kind::Thinking ? reasoning : answer) += text;
+    });
+    for (auto piece : {"<thi", "nk>working</th", "ink>finished"}) {
+        Json delta{{"content", piece}};
+        Json event{{"choices", Json::Array{Json{{"delta", delta}}}}};
+        inline_thinking.accept(event.dump());
+    }
+    inline_thinking.accept("[DONE]");
+    inline_thinking.finish();
+    check(reasoning == "working" && answer == "finished", "Split inline thinking");
+    Decoder broken([](Kind, const std::string&) {});
+    must_fail([&] { broken.accept("{"); });
+    must_fail([&] { broken.accept(R"({"error":{"message":"invalid"}})"); });
+    broken.accept(R"({"choices":[{"delta":{"content":"incomplete"}}]})");
+    must_fail([&] { broken.finish(); });
+    broken.accept(R"({"choices":[{"finish_reason":"length"}]})");
+    must_fail([&] { broken.finish(); });
+}
+
+void selection() {
+    const Rows rows{{"A界e\u0301"}, {"wrapped", "", true}, {"another"}, {"row"}};
+    Selection range;
+    range.press({2, 1});
+    range.extend({0, 2});
+    range.release();
+    range.extend({3, 2});
+    check(range.text(rows) == "界e\u0301wrapped\nan", "Reverse drag joins wraps and preserves Unicode");
+    check(range.render(rows[3], 3) == "row", "Unselected row");
+    range.press({0, 3});
+    range.extend({0, 4});
+    check(range.text(rows) == "e\u0301", "Combining mark stays with its letter");
+    range.clear();
+    check(range.text(rows).empty(), "Cleared selection");
+}
+
+void scrollbar() {
+    check(!Scrollbar{10, 0, 0}.enabled(), "No scrollbar for a short transcript");
+    for (int height : {2, 16, 100}) {
+        for (int last : {1, 15, 1200, 10000000}) {
+            Scrollbar bar{height, last, 0};
+            check(bar.length() >= 1 && bar.length() < height && bar.thumb(0), "Thumb starts at top");
+            bar.top = last;
+            check(bar.thumb(height - 1) && !bar.thumb(height), "Thumb ends at bottom");
+            const int grab = bar.length() - 1;
+            check(bar.target(grab, grab) == 0 && bar.target(height - 1, grab) == last,
+                  "Dragging a tall thumb keeps the grab offset");
+            check(bar.target(-1, grab) == 0 && bar.target(height, grab) == last,
+                  "Drag clamps to track");
+        }
+    }
+}
+
+void streamed_layout() {
+    const std::string text = "a\n\nabcde界\t1234567890123456789🌍\n"
+                             "ab\tcde\u0301 \r\ntext\n\n\nlast\n";
+    for (int width : {5, 8, 16}) {
+        Transcript live;
+        std::vector<Entry> entries;
+        for (auto kind : {Kind::Thinking, Kind::Answer, Kind::Output}) {
+            entries.push_back({kind, {}});
+            for (char byte : text) {
+                entries.back().text += byte;
+                live.update(entries, width);
+                live.update(entries, width); // A wheel event without a stream delta
+                Transcript fresh;
+                fresh.update(entries, width);
+                check(std::ranges::equal(live.rows(), fresh.rows(), [](const auto& a, const auto& b) {
+                    return a.text == b.text && std::string_view(a.style) == b.style && a.band == b.band &&
+                           a.continued == b.continued;
+                }), "Cached stream agrees with fresh layout at every byte boundary");
+            }
+        }
+    }
+}
+
+void tool_blocks() {
+    using namespace palette;
+    ToolPreview previews[2];
+    previews[0].append("wr", "{\"content\":\"first\\");
+    previews[1].append("shell", "{\"command\":\"ls");
+    previews[0].append("ite", "nsecond\\t\\\"test\\\"");
+    Transcript preparing;
+    preparing.update({}, 80, previews);
+    const auto& draft = preparing.rows();
+    check(draft.size() == 5 && draft[0].text.starts_with("Preparing  write") &&
+          draft[1].text.ends_with("first") && draft[2].text == "second    \"test\"" &&
+          draft[3].text.starts_with("Preparing  shell"), "Split escapes and independent tool previews");
+    for (int i = 0; i < 35; ++i) {
+        previews[i % 2].append("", i % 3 ? "ab\tcde界" : "\\n");
+        preparing.update({}, 80, previews);
+        Transcript fresh;
+        fresh.update({}, 80, previews);
+        check(std::ranges::equal(preparing.rows(), fresh.rows(), [](const auto& a, const auto& b) {
+            return a.text == b.text && a.continued == b.continued && a.band == b.band;
+        }), "Growing interleaved preview layout");
+    }
+    preparing.update({}, 80);
+    check(draft.empty(), "No stale preview after cancellation");
+    Transcript live;
+    std::vector<Entry> entries{{Kind::Action, "TOOL"}, {Kind::Output, "first\n\n" + std::string(40, 'x')}};
+    auto update = [&] { live.update(entries, 40); };
+    update();
+    entries.back().text += "6\n";
+    update();
+    const auto& rows = live.rows();
+    check(rows.size() == 5 && std::string_view(rows[0].style) == running.heading, "Tool output is contiguous");
+    for (int i = 1; i < 5; ++i)
+        check(std::string_view(rows[i].style) == running.body, "Color wrapped and empty output lines");
+    Selection selected;
+    selected.press({1, 0});
+    selected.extend({4, 0});
+    check(selected.text(rows) == "first\n\n" + std::string(40, 'x') + "6", "Copy wrapped output without padding");
+
+    entries.push_back({Kind::Diff, diff("demo", "old\nsame\n", "new\nsame\n")});
+    update();
+    entries.push_back({Kind::Failure, "error"});
+    update();
+    check(std::string_view(rows[0].style) == failure.heading && std::string_view(rows[1].style) == failure.body &&
+          std::string_view(rows[5].style) == file && std::string_view(rows[6].style) == removed &&
+          std::string_view(rows[7].style) == added && std::string_view(rows[8].style) == context &&
+          std::string_view(rows[9].style) == failure.heading,
+          "Recolor cached output without overwriting diff colors");
+    check(rows[5].text == "Edited file  demo  +1 -1" && rows[8].number == 2 &&
+          diff_gutter(rows[6]) == "  1 - " && diff_gutter(rows[7]) == "  1 + ", "Numbered change rows");
+    entries.push_back({Kind::Action, "read"});
+    entries.push_back({Kind::Output, "data"});
+    entries.push_back({Kind::Success, "OK"});
+    entries.push_back({Kind::Answer, "done"});
+    update();
+    check(rows[10].band == Band::None && std::string_view(rows[11].style) == success.heading &&
+          std::string_view(rows[12].style) == success.body && std::string_view(rows[13].style) == success.heading &&
+          rows[14].band == Band::None && rows[15].band == Band::None,
+          "Separate tool calls and return to the normal transcript");
+    Transcript replay;
+    replay.update(entries, 40);
+    check(std::ranges::equal(replay.rows(), rows, [](const auto& a, const auto& b) {
+        return a.text == b.text && std::string_view(a.style) == b.style && a.band == b.band;
+    }), "Incremental and history rendering agree");
+}
+
+void file_changes() {
+    Rows rows;
+    append_diff(rows, diff("a+b", "", "++ new\n-- old\n", true), 40);
+    check(rows.size() == 3 && rows[0].text == "Created file  a+b  +2 -0" &&
+          rows[2].number == 2 && rows[2].sign == '+', "Source lines resembling file headers");
+    append_diff(rows, diff("old", "gone\n", "", false, true), 40);
+    check(rows[3].text == "Deleted file  old  +0 -1" && rows[4].number == 1, "Deletion totals");
+    append_diff(rows, diff("blob", "a", std::string("a\0b", 3)), 40);
+    check(rows[5].text == "Edited file  blob" && rows[6].text.starts_with("Binary change"),
+          "Binary changes have no invented counts");
+    rows.clear();
+    append_diff(rows, diff("name", "", "0123456789abcdef\n", true), 16);
+    const auto n = static_cast<int>(rows.size());
+    check(rows.back().continued && diff_gutter(rows.back()) == "      ", "Align wrapped changes");
+    Selection selected;
+    selected.press({n-2, 0});
+    selected.extend({n-1, 5});
+    check(selected.text(rows) == "0123456789abcdef", "Line numbers and signs stay out of clipboard");
+    rows.clear();
+    append_diff(rows, "--- a/x\n+++ b/x\n@@ -3,1 +3,2 @@\n+one\n two\n@@ -30,1 +31,0 @@\n-last\n", 40);
+    check(rows.front().text == "Edited file  x  +1 -1" && rows[2].number == 4 &&
+          rows.back().number == 30, "Resume numbering at each hunk");
+}
+
+void accounting() {
+    Tokens tokens;
+    tokens.begin(9);
+    tokens.append(Kind::Thinking, "thought");
+    tokens.append(Kind::Answer, "First reply");
+    check(tokens.current().sent.estimated, "Streaming counts must be marked");
+    tokens.finish({80, 20, 15}, History{});
+    auto first = tokens.current();
+    check(first.context.tokens == 100 && !first.context.estimated, "Count replayed reasoning");
+    tokens.begin(94);
+    tokens.append(Kind::Thinking, "more");
+    tokens.append(Kind::Answer, "OK");
+    tokens.finish({100, 8}, History{});
+    auto totals = tokens.current();
+    check(totals.sent.tokens == 180 && totals.received.tokens == 28, "Cumulative traffic");
+    check(totals.context.estimated && totals.context.tokens == 102, "Estimate replayed reasoning");
+    tokens.begin(111);
+    tokens.finish({});
+    check(tokens.current().sent.tokens == 180, "Connection error has no billable usage");
+    tokens.begin(112);
+    tokens.finish({110, 42});
+    check(tokens.current().received.tokens == 70 && tokens.current().context.tokens == 102,
+          "Truncated result counts toward traffic only");
+    const std::vector<Turn> turns{{"one", "First reply"}, {"two", "OK"}};
+    tokens.recount({turns, {}});
+    check(tokens.current().sent.tokens == 290 && tokens.current().context.estimated,
+          "Profile switch preserves session totals");
+    tokens.begin(36, true);
+    const auto context = history_tokens({turns, {}});
+    tokens.append(Kind::Answer, "summary");
+    check(tokens.current().context.tokens == context, "Summary must not replace active context");
+    tokens.finish({36, 3});
+    check(tokens.current().context.tokens == context && tokens.current().sent.tokens == 326,
+          "Charge summary traffic only");
+    tokens.begin(34);
+    tokens.append(Kind::Answer, "response");
+    tokens.finish({}, History{});
+    check(tokens.current().sent.estimated && tokens.current().received.estimated, "Estimated totals");
+    Tokens inconsistent;
+    inconsistent.begin(50);
+    inconsistent.append(Kind::Thinking, "abcdefgh");
+    inconsistent.append(Kind::Answer, "x");
+    inconsistent.finish({50, 1, 0}, History{});
+    check(inconsistent.current().context.tokens == 53 && inconsistent.current().context.estimated,
+          "Estimate exposed reasoning omitted from server reasoning usage");
+}
+
+void tool_accounting() {
+    Tokens tokens;
+    tokens.begin(1408);
+    tokens.finish({1408, 4, 3}, History{});
+    const std::vector<Call> calls{{"id", "read", "{}", ""}};
+    tokens.begin(1500);
+    tokens.append(Kind::Thinking, "thinking");
+    tokens.tool_fragment(8);
+    const auto streaming = tokens.current();
+    check(tokens.preparing_tool() && streaming.context.tokens == 1504 &&
+          streaming.received.tokens == 8, "Count partial arguments and replayed thinking");
+    tokens.finish_calls({1500, 100, 90}, calls);
+    const auto pending = tokens.current();
+    check(!tokens.preparing_tool() && pending.context.estimated && pending.context.tokens > 1500 &&
+          pending.sent.tokens == 2908 && pending.received.tokens == 104, "Carry the pending tool request");
+    tokens.tool_result("result");
+    const auto prompt = tokens.current().context.tokens;
+    check(prompt == pending.context.tokens + message_tokens("result"), "Count each tool result once");
+    tokens.begin(prompt);
+    check(tokens.current().context.tokens == prompt, "Stable tool to continuation transition");
+    const std::vector<Turn> turns{{"first", "answer", 1409}};
+    const auto delta = tokens.finish({16049, 746, 1}, History{turns, {}});
+    check(tokens.current().context.tokens == 16794 && delta == 16794 - 1409,
+          "Use committed baseline for the complete turn");
+    tokens.begin(17000);
+    tokens.tool_fragment(4000);
+    tokens.finish_calls({}, calls);
+    check(tokens.current().received.tokens == 1850 && tokens.current().received.estimated,
+          "Missing usage estimates tool bytes only once");
+    tokens.abort_tools();
+    check(tokens.current().context.tokens == 16794, "Restore committed context after cancellation");
+}
+
+void steering() {
+    Session session;
+    session.begin("original");
+    session.steer("redirect");
+    session.append(Kind::Answer, "done");
+    session.finish(true);
+    session.pin("pin");
+    check(history_tokens(session.history()) == message_tokens("original") + message_tokens("pin")
+          + message_tokens("redirect") + message_tokens("done"), "Count steering once");
+    session.begin("recent");
+    session.steer("correct");
+    session.append(Kind::Answer, "updated");
+    session.finish(true);
+    Profile p;
+    p.model = "fixture";
+    auto body = [&](const std::string& prompt) {
+        return Json::parse(request_body(p, session.history(), prompt)).at("messages");
+    };
+    check(body("summarize").array()[2].at("content").string() == "redirect",
+          "Steering follows the pinned prefix");
+    session.replace_prefix(1, 0, "summary");
+    check(body("next") == Json::parse(R"([
+        {"role":"user","content":"original"},{"role":"user","content":"pin"},
+        {"role":"assistant","content":"summary"},{"role":"user","content":"recent"},
+        {"role":"user","content":"correct"},{"role":"assistant","content":"updated"},
+        {"role":"user","content":"next"}])"), "Only recent steering survives compaction verbatim");
+}
+
+void compaction() {
+    Session session;
+    Profile p;
+    p.context = 512;
+    p.max_tokens = 32;
+    Compaction c;
+    c.trigger = 80;
+    c.prompt = "test";
+    c.recent_percent = 11;
+    auto plan = [&] { return plan_compaction(session.history(), history_tokens(session.history()), c, p); };
+    must_fail(plan);
+    must_fail([&]{ session.pin("no task"); });
+    auto add = [&](std::string user, std::string answer) {
+        session.begin(user);
+        session.append(Kind::Answer, answer);
+        session.finish(true);
+    };
+    add("task", std::string(600, 'a'));
+    session.pin("one");
+    session.pin("two");
+    check(plan().prefix == 1, "One turn can be summarized below the threshold");
+    add("old", "data");
+    add("b", "B");
+    add("c", "C");
+    const auto first = plan();
+    check(first.prefix == 2 && first.retained == 35, "Whole turns and pins");
+    check(first.prompt == 188, "Summary budget");
+    const auto blocked = plan_compaction(session.history(), first.before, c, p, 400);
+    check(blocked.prompt == first.prompt && blocked.available == 80,
+          "Hold space for an unsent draft without adding it to the summary");
+    must_fail([&]{ plan_compaction(session.history(), first.before, c, p, 441); });
+    const auto measured = plan_compaction(session.history(), 220, c, p);
+    check(measured.before == 220 && measured.prompt == 209, "Account for provider template");
+    check(!compaction_due(409, c, p) && compaction_due(410, c, p), "Trigger boundary");
+    p.context = 400;
+    const auto tight = plan();
+    must_fail([&]{ check_summary(tight, std::string(640, 'x')); });
+    p.context = 190;
+    check(plan().prompt == 188, "Summary input fits without a fixed output cap");
+    p.context = 188;
+    must_fail(plan);
+    p.context = 512;
+    p.max_tokens = 480;
+    must_fail(plan);
+    p.max_tokens = 32;
+    must_fail([&]{ check_summary(first, std::string(700, 'x')); });
+    must_fail([&]{ check_summary(first, " \t\r\n"); });
+    check(check_summary(first, "Progress: verified. Next: continue.") < first.before,
+          "Accept a useful summary without fixed headings");
+    const auto entries = session.transcript().size();
+    session.replace_prefix(first.prefix, first.keep_rounds, "short");
+    check(session.transcript().size() == entries && session.transcript()[1].text.size() == 600,
+          "Compaction lost the original");
+    c.recent_percent = 44;
+    add("d", "D");
+    check(plan().prefix == 2, "Include previous summary only with new eligible turns");
+    session.replace_prefix(2, 0, "latest");
+    check(Json::parse(request_body(p, session.history(), "more")).at("messages") == Json::parse(R"([
+        {"role":"user","content":"task"},{"role":"user","content":"one"},
+        {"role":"user","content":"two"},{"role":"assistant","content":"latest"},
+        {"role":"user","content":"c"},{"role":"assistant","content":"C"},
+        {"role":"user","content":"d"},{"role":"assistant","content":"D"},
+        {"role":"user","content":"more"}])"), "Repeat compaction order");
+}
+
+void long_tool_compaction() {
+    Session session;
+    auto add_rounds = [&](int first, int last) {
+        for (int i = first; i < last; ++i) {
+            session.append(Kind::Thinking, "step_" + std::to_string(i));
+            session.begin_round({{"call_" + std::to_string(i), "list", "{}", {}}});
+            session.result(0, std::string(400, 'x'));
+        }
+        session.finish(false);
+    };
+    session.begin("task");
+    add_rounds(0, 4);
+    Compaction policy;
+    policy.prompt = "handoff";
+    Profile profile;
+    profile.context = 2000;
+    profile.max_tokens = 0;
+    auto history = session.history();
+    auto plan = plan_compaction(history, history_tokens(history), policy, profile);
+    check(plan.prefix == 1 && plan.keep_rounds == 1,
+          "Keep the newest complete tool exchange within a long first turn");
+    auto older = summary_turns(history, plan.prefix, plan.keep_rounds);
+    check(older.size() == 1 && older.front().rounds.size() == 3 &&
+          older.front().rounds.back().calls.front().id == "call_2",
+          "Exclude the recent tool exchange from the summary request");
+    auto summary_body = Json::parse(request_body(profile, {older, {}}, "handoff"));
+    check(summary_body.at("messages").array()[1].at("reasoning_content").string() == "step_0" &&
+          summary_body.at("messages").array()[5].at("reasoning_content").string() == "step_2",
+          "Summary sees older reasoning on assistant calls, not user messages");
+    session.replace_prefix(plan.prefix, plan.keep_rounds, "summary");
+    check(session.can_continue_from_tool(), "Compaction retains a completed tool result");
+    auto body = Json::parse(request_body(profile, session.history(), ""));
+    const auto& messages = body.at("messages").array();
+    check(messages.size() == 4 && messages[0].at("content").string() == "task" &&
+          messages[1].at("content").string() == "summary" &&
+          messages[2].at("tool_calls").array().front().at("id").string() == "call_3" &&
+          messages[2].at("reasoning_content").string() == "step_3" &&
+          messages[3].at("role").string() == "tool",
+          "Order task, summary and recent exchange without invented user text");
+
+    session.begin_continuation();
+    add_rounds(4, 8);
+    history = session.history();
+    plan = plan_compaction(history, history_tokens(history), policy, profile);
+    check(plan.prefix == 2 && plan.keep_rounds == 1,
+          "Retain a recent exchange after a previous compaction");
+    session.replace_prefix(plan.prefix, plan.keep_rounds, "new summary");
+    body = Json::parse(request_body(profile, session.history(), "next"));
+    const auto& repeated = body.at("messages").array();
+    check(repeated.size() == 5 && repeated[0].at("content").string() == "task" &&
+          repeated[1].at("content").string() == "new summary" &&
+          repeated[2].at("tool_calls").array().front().at("id").string() == "call_7" &&
+          repeated[3].at("role").string() == "tool" &&
+          repeated[4].at("content").string() == "next",
+          "Repeat compaction keeps only the newest tool exchange");
+}
+
+void workspace_instructions() {
+    const std::string rules = "  保留\r\n" + std::string(150000, 'x') + "\n";
+    Session session(rules);
+    Tokens tokens;
+    tokens.recount(session.history());
+    const auto cost = message_tokens(rules);
+    check(tokens.current().context.estimated && tokens.current().context.tokens == cost,
+          "Include instructions before the first request");
+    for (int prompt : {640000, 943718}) {
+        session.begin("task");
+        session.append(Kind::Answer, "answer");
+        tokens.begin(prompt);
+        session.finish(true, tokens.finish({prompt, 1, 0}, session.history()));
+        check(history_tokens(session.history()) == prompt + 1, "Count the system prefix once");
+    }
+    Profile profile;
+    profile.context = 1048576;
+    profile.max_tokens = 131072;
+    Compaction policy;
+    policy.prompt = "test";
+    policy.recent_percent = 35;
+    const auto plan = plan_compaction(session.history(), tokens.current().context.tokens, policy, profile);
+    check(plan.retained == cost + message_tokens("task") + 303718,
+          "Keep protected instructions outside the recent budget");
+    session.replace_prefix(plan.prefix, plan.keep_rounds, "summary");
+    check(history_tokens(session.history()) == plan.retained + message_tokens("summary"),
+          "Retain instructions after compaction");
+    session.reset_measurements();
+    const auto body = Json::parse(request_body(profile, session.history(), "next"));
+    const auto& messages = body.at("messages").array();
+    check(messages.size() == 6 && messages.front().at("role").string() == "system" &&
+          messages.front().at("content").string() == rules, "Preserve full instructions across profile switches");
+}
+
+void large_windows() {
+    Compaction policy;
+    policy.prompt = "test";
+    policy.trigger = 90;
+    Profile profile;
+    profile.max_tokens = 8192;
+    for (int window : {200000, 1048576}) {
+        profile.context = window;
+        const int threshold = window == 200000 ? 180000 : 943719;
+        check(!compaction_due(threshold - 1, policy, profile) &&
+              compaction_due(threshold, policy, profile), "Large-window trigger rounding");
+        check(threshold + profile.max_tokens < window, "Large-window reply headroom");
+
+        // Exercise a multi-megabyte history without contacting a provider.
+        Session session;
+        const int recent = threshold * policy.recent_percent / 100;
+        int remaining = threshold - recent;
+        while (remaining > 0) {
+            const int size = std::min(remaining, 10000);
+            session.begin(remaining == threshold - recent ? "task" : "older");
+            session.append(Kind::Answer, std::string(size * 4, 'a'));
+            session.finish(true, size);
+            remaining -= size;
+        }
+        const auto prefix = session.history().turns.size();
+        for (int size : {15000, recent - 15000}) {
+            session.begin("recent");
+            session.append(Kind::Answer, "keep verbatim");
+            session.finish(true, size);
+        }
+        const auto history = session.history();
+        const auto plan = plan_compaction(history, history_tokens(history), policy, profile);
+        check(plan.prefix == prefix && plan.retained == recent + 5,
+              "Whole-turn retention scales with used context");
+        const History older{history.turns.first(plan.prefix), history.pins};
+        const auto body = request_body(profile, older, policy.prompt);
+        check(body.size() > static_cast<std::size_t>(threshold - recent) * 4 &&
+              body.find("keep verbatim") == body.npos, "Large summary input excludes the tail");
+    }
+}
+
+void measured_tail() {
+    Session session;
+    Tokens tokens;
+    for (int prompt : {500, 640, 850}) {
+        session.begin("message");
+        tokens.begin(prompt);
+        session.append(Kind::Answer, "answer");
+        tokens.append(Kind::Answer, "answer");
+        session.finish(true, tokens.finish({prompt, 10, 0}, session.history()));
+    }
+    const auto history = session.history();
+    check(turn_tokens(history.turns.back()) == 210 && history_tokens(history) == 860,
+          "Use adjacent usage reports for the recent budget");
+    Compaction policy;
+    policy.prompt = "test";
+    Profile profile;
+    profile.context = 32768;
+    auto plan = plan_compaction(history, 860, policy, profile);
+    check(plan.prefix == 2 && plan.retained == 216, "Retain one measured complete turn");
+    session.replace_prefix(plan.prefix, plan.keep_rounds, "summary");
+    check(history_tokens(session.history()) == 222, "Invalidate only the replaced prefix");
+    session.reset_measurements();
+    check(history_tokens(session.history()) == 24, "Invalidate usage on model switch");
+}
+
+void project_names() {
+    check(project_history_prefix("C:\\Tools\\KeebCode") == "keebcode-", "Windows workspace basename");
+    check(project_history_prefix("/projects/Root") == "root-", "System names need no remapping");
+    check(project_history_prefix("/projects/My Code") == "my_code-", "Workspace name normalization");
+}
+}
+
+int main(int argc, char** argv) try {
+    std::setlocale(LC_CTYPE, "");
+    check(argc == 2, "Pass configuration fixture directory");
+    parsing();
+    shell_output();
+    editing();
+    select_all();
+    windows_keys();
+    vertical_editing();
+    selection();
+    scrollbar();
+    streamed_layout();
+    tool_blocks();
+    file_changes();
+    configuration(argv[1]);
+    exact_requests();
+    streaming();
+    accounting();
+    tool_accounting();
+    steering();
+    compaction();
+    long_tool_compaction();
+    workspace_instructions();
+    large_windows();
+    measured_tail();
+    project_names();
+    std::cout << "Core checks passed\n";
+} catch (const std::exception& e) {
+    std::cerr << e.what() << '\n';
+    return 1;
+}

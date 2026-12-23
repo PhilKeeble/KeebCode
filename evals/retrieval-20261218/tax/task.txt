@@ -1,0 +1,1 @@
+Update the invoice CLI to accept an optional --tax percentage, preserve the existing output when omitted, add regression tests in a new file and verify the build and tests. Briefly report the results.

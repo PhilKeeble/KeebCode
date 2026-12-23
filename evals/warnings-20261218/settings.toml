@@ -1,0 +1,31 @@
+# Passive trial. Reports are local to the TUI and history.
+[diagnostics]
+enabled = false
+large_result_bytes = 32768
+repeat_threshold = 3
+
+[interface]
+show_usage = true
+show_timing = true
+
+# Unredacted project transcripts. Local ! commands are excluded.
+[history]
+enabled = true
+flush_interval_ms = 60
+
+# Workspace tools. Plan keeps only read, search, find and list.
+[tools]
+enabled = ["read", "write", "edit", "search", "find", "shell", "list"]
+max_result_bytes = 2048
+search_context = 3
+
+# Generate at a turn boundary. Always review before replacing active history.
+[compaction]
+enabled = true
+automatic = true
+trigger_percent = 90
+review_summary = true
+required_headings = ["Constraints", "References", "Current state", "Failed attempts", "Pending"]
+
+[prompts]
+compaction = "Update the handoff. Use only stated facts. Write these headings in order, one per line, with terse bullets below (- if empty): Constraints, References, Current state, Failed attempts, Pending. Carry forward every constraint. List exact paths, symbols, test names and IDs under References. Latest evidence wins. Keep failure causes in past tense. Exclude untried ideas and build noise. Do not act."

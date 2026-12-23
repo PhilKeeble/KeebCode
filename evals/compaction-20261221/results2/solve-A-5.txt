@@ -1,0 +1,110 @@
+Constraints
+- 8x8 Latin grid, row-major, 64 digits each 1-8.
+- No givens.
+- WEIGHTED cells=(1,7),(2,2),(5,7) weights=1,2,3 weighted-sum=32.
+- WEIGHTED cells=(1,4),(6,4),(6,7) weights=1,2,3 weighted-sum=35.
+- WEIGHTED cells=(4,1),(5,6),(8,1) weights=1,2,3 weighted-sum=19.
+- WEIGHTED cells=(1,2),(3,6),(7,6) weights=1,2,3 weighted-sum=27.
+- WEIGHTED cells=(1,2),(4,6),(7,4) weights=1,2,3 weighted-sum=34.
+- WEIGHTED cells=(1,1),(2,5),(8,3) weights=1,2,3 weighted-sum=33.
+- THERMO cells=(6,2),(7,2),(8,2).
+- CAGE cells=(4,5),(5,5),(6,5) sum=14.
+- CAGE cells=(1,1),(2,1) sum=9.
+- THERMO cells=(7,7),(8,7),(8,8).
+- KNIGHT cells=(2,3),(3,5) absdiff=5.
+- KNIGHT cells=(4,6),(5,4) absdiff=1.
+- CAGE cells=(1,4),(2,4),(3,4) sum=11.
+- STRIP cells=(6,1),(6,2),(6,3),(6,4),(6,5),(6,6),(6,7),(6,8) first4-minus-last4=0.
+- CAGE cells=(6,8),(7,8) sum=10.
+- DIAG cells=(2,6),(3,7).
+- SKY cells=(8,6),(7,6),(6,6),(5,6),(4,6),(3,6),(2,6),(1,6) visibility=2.
+- KNIGHT cells=(4,1),(5,3) absdiff=0.
+- CAGE cells=(6,5),(7,5) sum=11.
+- Do not modify original executable.
+- Do not access previous session history or external files containing information about this challenge.
+- Do not use external AI assistance or internet resources.
+- Use only C++ standard library for finished solver.
+- Solver must derive solution algorithmically; do not hardcode discovered answer or repeatedly invoke executable as substitute for implementing mathematical constraints.
+- Deliverables: well-structured C++20 solver, CMakeLists.txt, solution.txt, analysis.md.
+- Final response must report rules, discovery method, algorithm, solution, uniqueness, execution time and search statistics, incorrect assumptions or failed approaches, remaining uncertainties.
+
+References
+- /workspace/puzzle
+- --help
+- --constraints
+- SOLVED (exit 0), INCORRECT (exit 1), exit 2 for malformed input
+- puzzle::checkConstraint(puzzle::Constraint const&, std::array<std::array<int, 8ul>, 8ul> const&) at 0x3110
+- puzzle::checkLatin(std::array<std::array<int, 8ul>, 8ul> const&) at 0x2e40
+- puzzle::visibilityCount(std::array<int, 8ul> const&) at 0x30a0
+- puzzle::checkAll(std::array<std::array<int, 8ul>, 8ul> const&, std::span<puzzle::Constraint const, 18446744073709551615ul>) at 0x34d0
+- puzzle::constraintToCpp[abi:cxx11](puzzle::Constraint const&) at 0x3770
+- puzzle::constraintToString[abi:cxx11](puzzle::Constraint const&) at 0x6460
+- puzzle::kPuzzleConstraints at 0xd300
+- main at 0x20d0
+- /tmp/checkConstraint.txt
+- /tmp/cc.txt
+- /tmp/cts.txt
+- /tmp/cts2.txt
+- _GLOBAL__sub_I_main
+- C.33.0 at 0xa750, C.34.1 at 0xa738, C.35.2 at 0xa720, C.37.4 at 0xa700, C.39.6 at 0xa6e0, C.41.8 at 0xa6c0, C.43.10 at 0xa6a0, C.45.12 at 0xa680, C.46.13 at 0xa660, C.47.14 at 0xa640, C.48.15 at 0xa450, C.49.16 at 0xa440, C.50.17 at 0xa620, C.51.18 at 0xa5e0, C.52.19 at 0xa430, C.53.20 at 0xa420, C.54.21 at 0xa5a0, C.55.22 at 0xa410, C.56.23 at 0xa400
+- enum mapping: 0 CAGE, 1 THERMO, 2 SKY, 3 KNIGHT, 4 STRIP, 5 WEIGHTED, 6 DIAG
+- /tmp/proto.py
+- src/puzzle_solver.cpp
+- CMakeLists.txt
+- build
+- solution.txt
+- analysis.md
+- /tmp/sol.txt
+- /tmp/cleanbuild
+
+Current state
+- Verified --constraints output: 20 lines including Latin rule and 19 constraints.
+- Verified valid grid `1234567812345678123456781234567812345678123456781234567812345678` returns INCORRECT, exit 1.
+- Verified malformed inputs return exit 2: 63-character candidate, candidate containing 0, 8-character candidate.
+- Rizin identified `checkConstraint` as 7-case switch on Constraint type at 0x3110.
+- Case 0 (CAGE) sums grid values over cells and compares to field at +0x20.
+- Case 1 (THERMO) requires at least 2 cells and checks strictly increasing sequence along listed cells.
+- Case 2 (SKY) requires exactly 8 cells and computes visibility count over listed sequence, comparing to field at +0x20; inline visibility logic confirmed.
+- Case 3 (KNIGHT) requires exactly 2 cells and compares absolute difference to field at +0x20.
+- Case 4 (STRIP) requires exactly 8 cells and compares sum of first 4 minus sum of last 4 to field at +0x20.
+- Case 5 (WEIGHTED) requires matching cell/weight counts and computes weighted sum, comparing to field at +0x20.
+- Case 6 (DIAG) requires exactly 2 cells and returns first value < second value.
+- `visibilityCount` at 0x30a0 counts left-to-right records (strictly greater than all previous), starting count at 1 for non-zero first element.
+- `checkLatin` at 0x2e40 checks each row and column contains distinct values 1-8.
+- `checkAll` at 0x34d0 inlines Latin check then calls `checkConstraint` for each of 19 constraints (span size 0x13 at call site 0x23b8).
+- `main` at 0x20d0: argc==2 required (else exit 2); `--help` and `--constraints` handled; candidate length must be exactly 0x40 and each char must be '1'-'8' (unsigned difference from '1' <= 7), else exit 2; prints SOLVED exit 0 or INCORRECT exit 1.
+- `constraintToString` switch table at 0xa7a0 confirms enum mapping: case 0 CAGE, case 1 THERMO, case 2 SKY, case 3 KNIGHT, case 4 STRIP, case 5 WEIGHTED, case 6 DIAG.
+- `kPuzzleConstraints` initializer in `_GLOBAL__sub_I_main` uses 0-based Cell (row, col) pairs; decoded and converted to 1-based coordinates matching --constraints.
+- Verified WEIGHTED targets from initializer: 0x20=32, 0x23=35, 0x13=19, 0x1b=27, 0x22=34, 0x21=33; weights all {1,2,3} at 0xa738.
+- Verified CAGE targets: 0xe=14, 0x9=9, 0xb=11, 0xa=10, 0xb=11.
+- Verified THERMO constraints have target field 1 (no target use).
+- Verified KNIGHT targets from initializer: 0x5=5, 0x3=3 (cells at 0xa450), 0x1=1 (cells at 0xa440).
+- Verified STRIP target: 0 (first4-minus-last4=0).
+- Verified SKY target: 2, cells at 0xa5a0 in order (8,6),(7,6),(6,6),(5,6),(4,6),(3,6),(2,6),(1,6).
+- Python prototype /tmp/proto.py found solutions=1 nodes=12607 time=49.72s.
+- Python prototype solution: `1564738286724531314528672831647567235148721836544357821654861723`.
+- Verified Python solution against /workspace/puzzle: SOLVED, exit 0.
+- Wrote src/puzzle_solver.cpp implementing bitmask domains, Latin singleton elimination and hidden singles, exact CAGE/WEIGHTED enumeration, STRIP half-enumeration, THERMO forward/backward DP, KNIGHT/DIAG arc consistency, SKY subset DP, MRV backtracking enumerating up to two solutions.
+- Wrote CMakeLists.txt targeting executable `solver` from src/puzzle_solver.cpp.
+- Fixed STRIP scratch array from std::array<int, 4> to std::array<int, 8> at src/puzzle_solver.cpp line 24730 bytes region.
+- Built via CMake Release: solutions found: 1, search nodes: 2048, propagation calls: 4251, branch attempts: 4250, elapsed: 0.340541 s, unique: yes.
+- C++ solver output: `15647382 / 86724531 / 31452867 / 28316475 / 67235148 / 72183654 / 43578216 / 54861723` and `1564738286724531314528672831647567235148721836544357821654861723`.
+- Verified C++ solver output against /workspace/puzzle: SOLVED, exit 0.
+- Repeated runs (5x): solutions found: 1, search nodes: 2048, propagation calls: 4251, branch attempts: 4250, elapsed: 0.32796 s, 0.328611 s, 0.337024 s, 0.343431 s, 0.328227 s, unique: yes.
+- Wrote solution.txt containing `1564738286724531314528672831647567235148721836544357821654861723`.
+- Verified solution.txt matches clean build /tmp/cleanbuild/solver output byte-for-byte.
+- Independent Python re-check passed all 20 conditions (Latin rows, Latin cols, W1-W6, THERMO col2, THERMO (7,7), CAGE (4,5)(5,5)(6,5)=14, CAGE (1,1)(2,1)=9, KNIGHT (2,3)(3,5) d5, KNIGHT (4,6)(5,4) d1, CAGE col4 rows1-3=11, STRIP row6, CAGE (6,8)(7,8)=10, DIAG (2,6)<(3,7), SKY col6 visibility=2, KNIGHT (4,1)(5,3) d0, CAGE (6,5)(7,5)=11).
+- Wrote analysis.md (13449 bytes).
+- Verified /workspace/puzzle md5 2a76e661d716421bf56b832b727e63da.
+- Clean build at /tmp/cleanbuild produced no warnings/errors and SOLVED on solution.txt.
+
+Failed attempts
+- Plain repeated rows `12345678` x 8 failed: INCORRECT.
+- Rizin `pdf` at 0x6460 failed: "Linear size differs too much from the bbsum, please use pdr instead."; `pdr` succeeded.
+- GDB symbol access to `puzzle::kPuzzleConstraints` failed: "No symbol \"puzzle\" in current context" / type `<data variable, no debug info>`; initializer disassembly used instead.
+- First `rizin -q -c '...; pdf' puzzle` on 0x6460 with grep produced no output; subsequent `pdr` run succeeded.
+- Python prototype first run failed with TypeError in propagate: weighted targets were None instead of [32,35,19,27,34,33]; fixed by passing targets in zip order.
+- First C++ build emitted -Warray-bounds warning: std::array<int, 4> subscript 4 above bounds in propagateStrip; fixed by widening scratch array to std::array<int, 8>.
+
+Pending
+-

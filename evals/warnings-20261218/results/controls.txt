@@ -1,0 +1,7 @@
+exit_zero {'true_positive': 5, 'false_negative': 5, 'false_positive': 6, 'true_negative': 4}
+repeats {'true_positive': 3, 'false_positive': 3}
+library {"sessions": 70, "results": 512}
+retrieval {"sessions": 39, "results": 498, "Exit 0, but output includes a traceback": 3, "sessions Exit 0, but output includes a traceback": 3}
+memory-wording {"sessions": 48, "results": 409}
+diagnostics {"sessions": 13, "results": 99, "Exit 0, but output includes a source diagnostic": 2, "sessions Exit 0, but output includes a source diagnostic": 2}
+long {"sessions": 1, "results": 612, "Exit 0, but output includes a source diagnostic": 16, "Exit 0, but output includes a traceback": 1, "sessions Exit 0, but output includes a traceback": 1, "sessions Exit 0, but output includes a source diagnostic": 1}

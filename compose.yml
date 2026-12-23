@@ -1,0 +1,20 @@
+name: keebcode
+services:
+  keebcode:
+    build: .
+    image: keebcode:dev
+    pull_policy: never
+    init: true
+    tty: true
+    stdin_open: true
+    user: "0:0"
+    privileged: false
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - type: bind
+        source: ./.keebcode
+        target: /root/.keebcode
+        bind:
+          create_host_path: false

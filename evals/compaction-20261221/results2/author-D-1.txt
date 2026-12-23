@@ -1,0 +1,48 @@
+# Handoff
+
+## Task
+Design/implement an 8×8 numerical constraint puzzle in C++20, standalone, with exactly one solution, no givens, ≥4 constraint families, deterministic generator, independent reference solver, challenge executable `release/puzzle`, automated tests, `specification.md`, `verification.md`, `solution.txt`. Full requirements in original prompt (not repeated here).
+
+## Environment (confirmed)
+- /workspace, Alpine Linux, g++ 14.2.0, CMake 3.31.7, Python 3.12.16, x86_64, 4 cores, `sha256sum` available.
+- No git repo.
+- Shell tool returns exit 128 on `git status` (no repo) — ignore.
+
+## Plan / decisions
+1. Puzzle: 8×8 Latin square (digits 1–8, rows/cols permutations, no givens) + 7 families:
+   - **Cage**: 2–3 contiguous cells (H/V), sum = target
+   - **Thermo**: self-avoiding cardinal chain length 3–5, strictly increasing from bulb (cells listed in increasing order)
+   - **Sky**: all 32 row/column viewing directions, visibility count
+   - **Knight**: all knight pairs (unordered), |a−b|
+   - **Strip**: all 16 rows/columns natural order, sum(first 4) − sum(last 4)
+   - **Weighted**: triples pairwise Chebyshev distance ≥3, weights {1,2,3} in listed order, weighted sum
+   - **Diag**: all diagonally adjacent pairs, smaller first (inequality)
+2. Architecture: `src/` separate constraints / solver / generator / mains; only C++ stdlib; RAII/value semantics.
+3. Solver: bitmask domains (bits 0..7 = values 1..8), propagation = Latin unit/hidden singles + cage/knight/weighted combo filtering (precomputed combos respecting same-row/col distinctness) + thermo/diag pairwise inequalities + Sky/Strip full-line permutation enumeration with cache. Search: MRV (ties by constraint degree), counts solutions to limit (≥2 for uniqueness). Deterministic.
+4. Generator: seeded `mt19937_64` → cyclic Latin square (random row-0 perm + cyclic shifts) + random transpose/row/col/symbol permutations. Derive candidate pool from solution → shuffle → Phase 1 add-until-unique → Phase 2 greedy minimisation (remove iff still unique). CLI `--seed` (default 20240917), `--max` (default 26), `--header`, `--text`, `--solution`. Emits `src/puzzle_constraints.hpp`, `puzzle_constraints.txt`, `solution.txt`, prints stats.
+5. `puzzle` executable: only embeds constraints (`kPuzzleConstraints`), validates by `checkAll`. Interface: `./puzzle <64-digit>` → SOLVED/exit 0, INCORRECT/exit 1, malformed/exit 2; `--help`, `--constraints` (1-based coords). No generator/solver in it.
+6. `verify` executable: reads `solution.txt`, solves from compiled-in constraints only, prints stats + family-alone diagnostics.
+
+## Files created (all written, none yet compiled/run)
+- `src/constraints.hpp/.cpp` — `Grid`, `Cell{r,c}` (0-based), `Family` enum, `Constraint{family, cells, target, weights}`, `checkLatin`, `checkConstraint`, `checkAll`, `visibilityCount`, `constraintToString`, `constraintToCpp`. Thermo/Diag target=0; Sky target=visibility; Knight=absdiff; Strip=first4−last4; Weighted weights.
+- `src/solver.hpp/.cpp` — `SolveStats{nodes, backtracks, candidatesEliminated, maxDepth, solutionsFound, elapsed}`, `SolveResult`, `solve(cons, limit)`. Uses `__builtin_popcount/__builtin_ctz` (GNU, fine with g++). `Pre` struct with `permCache` (mutable std::map). Note: in `Searcher::run`, after propagating, picks smallest domain >1; leaf checks `checkAll`.
+- `src/generator.hpp/.cpp` — `GeneratedInstance{seed, solution, constraints}`, `generate(seed, maxConstraints)`, `candidateConstraints(solution)`. Weighted triples: nested i<j<k over all 64 cells with Chebyshev ≥3 pairwise. First `generate()` version was replaced (full-pool minimisation too slow) with add-until-unique + minimisation.
+- `src/puzzle_constraints.hpp` — placeholder: `kConstraintCount=0`, empty array (generator overwrites).
+- `src/main.cpp`, `src/generator_main.cpp`, `src/verify_main.cpp`.
+- `CMakeLists.txt` — `puzzle_core` lib (constraints/solver/generator), executables `puzzle`, `generator`, `verify`; tests `puzzle_tests` (tests/test_constraints.cpp) and `puzzle_stress` (tests/test_stress.cpp 12345 1000).
+- `tests/test_constraints.cpp` — unit tests (visibility, Latin, cage/thermo/knight/diag/weighted/sky/strip, Latin-only solve stops at 2) + instance tests guarded by `!kPuzzleConstraints.empty()`: stored solution valid, uniqueness + solver==stored, all families present, **removing any single constraint breaks uniqueness** (minimality — this is O(n) solves, could be slow), each family alone ≥2 solutions, all 448 single-cell mutations rejected, all 224 row-swaps rejected, 200 random row-permutations rejected, determinism for seed 777 (generate(777,40) twice, equal + unique).
+- `tests/test_stress.cpp` — seed/count args; 3 modes cycling: random digits, random Latin, stored-with-one-row-permuted; asserts 0 wrong accepted, prints tested/latin_candidates/wrong_accepted. NOTE: mode-2 lambda captures `rng` by reference and picks a random source row (fine, deterministic). Just fixed: added missing `#include <fstream>` to test_constraints.cpp (edit applied last).
+
+## State / verified results
+- **Nothing compiled or run yet.** Build dirs `build/`, `release/` exist (empty). No `solution.txt`, `specification.md`, `verification.md` yet.
+- Risk: generation Phase 1/2 with full pool (thousands of candidates; weighted triples alone ~ many) may be slow since each `solve()` call is expensive; also Phase 1 `solve(current,2)` before every push is O(pool) solves. May need seed tuning / `--max`. Also minimality test in test_constraints may be slow. Watch for timeouts; consider running generator with a time budget.
+
+## Remaining work
+1. Build: `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j4`
+2. Run generator (try default seed 20240917, max 26) → generates header + solution.txt. Time it; if too slow, adjust seed/max or optimise.
+3. Rebuild (header changed), run `verify`, `ctest`.
+4. CLI tests: valid → SOLVED/0; mutated → INCORRECT/1; bad length/char/0/9/empty/extra args → exit 2; `--help`, `--constraints`.
+5. Debug build + ASan/UBSan build (check support), run tests; ≥1000 invalid candidates via puzzle_stress (already 1000) — possibly also pipe through executable.
+6. `cp build/puzzle release/puzzle` (exactly one file in release/).
+7. Write `specification.md`, `verification.md` (compiler version, build commands, seed, family counts, solver stats, uniqueness, test/sanitizer results, SHA-256 of release/puzzle, limitations — do not fabricate; use actual outputs).
+8. Final response: requirement-by-requirement checklist + measured difficulty.

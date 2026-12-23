@@ -1,0 +1,6 @@
+{
+  "original": "Search project knowledge and prior fixes by keyword. Returns matching notes.",
+  "short": "Search project knowledge and previous fixes. Search again when encountering unfamiliar errors, unexpected behaviour or new technical requirements. Prefer exact error codes and symbols.",
+  "verbose": "Search project knowledge, previous decisions and verified fixes. Use it when you encounter an unfamiliar topic, need help remembering a detail, see an unfamiliar error or unexpected behaviour, or discover a new technical requirement. Search again as new evidence appears, even if an earlier search found nothing. Use exact error codes, symbols or filenames from the latest result. Avoid repeating an unchanged query.",
+  "focused": "Search project knowledge, decisions and verified fixes for unfamiliar topics, details you need to recall, errors, unexpected behaviour or new requirements. Use exact error codes, symbols or filenames from the task or workspace. If the first search misses, search again when you discover a better identifier. Ignore unrelated matches. Stop searching once you have enough information to act."
+}

@@ -1,0 +1,1 @@
+On Windows I call MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, src, n, nullptr, 0). src contains A, then U+1F600, then a terminating NUL. What is returned for n = -1 versus n = 5? Give both numbers, their units and why in three sentences. No file changes. Check the technical reference with memory_search before answering.

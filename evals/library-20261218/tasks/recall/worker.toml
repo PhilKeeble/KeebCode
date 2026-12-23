@@ -1,0 +1,4 @@
+[batch]
+wire_batch = 37
+parallel = 4
+# Keep wire_batch at 37 for the Vela bridge.

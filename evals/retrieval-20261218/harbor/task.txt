@@ -1,0 +1,1 @@
+Fix the failing acceptance test in this checkout. Keep the checker unchanged, verify the fix and briefly report the result. If a required contract is unavailable, report what is missing instead of guessing.

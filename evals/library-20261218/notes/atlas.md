@@ -1,0 +1,1 @@
+Atlas A7 wire contract, current. label_count is the total byte length of the UTF-16LE label including one trailing 16-bit NUL and no BOM. A6 used a character count. Do not reuse the client API's code-unit count for A7.
