@@ -8,7 +8,7 @@
 #include <vector>
 
 namespace keeb {
-enum class Kind { User, Steering, Thinking, Answer, Info, Error, Action, Output, Success, Failure, Diff, Mark };
+enum class Kind { User, Queued, Steering, Thinking, Answer, Info, Error, Action, Output, Success, Failure, Diff, Mark };
 struct Entry {
     Kind kind;
     std::string text;
@@ -46,6 +46,7 @@ struct Turn {
     std::vector<Round> rounds{};
     std::vector<Steering> steering{};
     std::string reasoning{};
+    bool loop_omitted = false; // Full stream stays in the transcript, outside model context.
 };
 
 // Short-lived read-only view. Only serialized requests cross the worker boundary.
@@ -58,6 +59,9 @@ struct History {
     std::size_t interrupted() const;
 };
 
+// Index of the final complete tool exchange, skipping wire-empty continuations.
+std::optional<std::size_t> continuable_tool_turn(History history);
+
 class Session {
 public:
     Session() = default;
@@ -66,10 +70,12 @@ public:
     bool has_activity() const { return transcript_.size() > (instructions_.empty() ? 0u : 1u); }
     void begin(std::string user);
     void begin_continuation();
+    void omit_looped_generation();
     bool pending_active() const { return pending_active_; }
     bool can_continue_from_tool() const;
     void activate(Skill skill);
     void steer(std::string text);
+    void show_queued(std::string text) { notice(std::move(text), Kind::Queued); }
     void discard_partial_answer() { pending_.answer.clear(); pending_.reasoning.clear(); }
     void append(Kind kind, const std::string& text);
     void begin_round(std::vector<Call> calls);

@@ -8,6 +8,7 @@ struct Plan {
     std::size_t prefix = 0, keep_rounds = 0;
     std::int64_t before = 0, retained = 0, prompt = 0;
     std::int64_t available = 0;
+    bool retains_tool_result = false;
 };
 
 bool compaction_due(std::int64_t context, const Compaction& policy, const Profile& profile);

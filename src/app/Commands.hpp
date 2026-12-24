@@ -37,7 +37,7 @@ inline std::string command_help() {
         help += std::string(name) + "    " + std::string(description) + "\n";
     return help + "!COMMAND runs locally without model context\n"
                   "Tab cycles thinking   Shift+Tab switches Execute / Plan\n"
-                  "Enter steers an active turn   Esc cancels\n"
+                  "Enter queues during a turn   Esc cancels\n"
                   "F2 inspects   Ctrl+A selects the draft\n"
                   "Drag to select   Ctrl+C or right-click copies   Ctrl+V pastes\n"
                   "Up/Down move in draft   Wheel / PgUp / PgDn scroll   End follows";

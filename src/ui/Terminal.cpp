@@ -51,7 +51,7 @@ public:
             }
             pending_.erase(0, pending_.size() - remaining.size());
         }
-        app_.cancel();
+        app_.stop_for_exit();
     }
 
 private:
@@ -61,6 +61,7 @@ private:
     Remote remote_;
     Editor editor_;
     std::optional<Editor> held_;
+    std::optional<Editor> held_question_;
     bool guidance_ = false;
     View view_;
     Suggestions suggestions_;
@@ -70,6 +71,14 @@ private:
 
     // Keep a partially written chat message out of summary retries.
     void sync_draft() {
+        if (app_.waiting_question() && !held_question_) {
+            held_question_ = std::exchange(editor_, {});
+            suggestions_.close();
+        } else if (!app_.waiting_question() && held_question_) {
+            editor_ = std::move(*held_question_);
+            held_question_.reset();
+            suggestions_.refresh(editor_.draft);
+        }
         if (app_.reviewing() && !held_) {
             held_ = std::exchange(editor_, {});
             suggestions_.close();
@@ -130,7 +139,8 @@ private:
         if (!pasting_ && (editor_.draft.size() != length || key == "\033[201~" ||
                           (selected && !editor_.selected()))) {
             view_.clear_selection();
-            if (!app_.reviewing() && !suggestions_.picking()) suggestions_.refresh(editor_.draft);
+            if (!app_.reviewing() && !app_.waiting_question() && !suggestions_.picking())
+                suggestions_.refresh(editor_.draft);
         }
     }
 
@@ -235,7 +245,7 @@ private:
         if (key == "\033" || key == "\033[27u") {
             if (app_.inspecting()) { app_.inspect(); view_.follow(); }
             else if (suggestions_.open()) suggestions_.close();
-            else if (app_.busy()) app_.cancel();
+            else if (app_.busy() || app_.waiting_question()) app_.cancel();
             return;
         }
         if (app_.inspecting()) return;
@@ -261,6 +271,13 @@ private:
         if (key == "\033[13;2u" || key == "\033[27;2;13~" || key == "\033\r" || key == "\n")
             return insert("\n");
         if (key == "\r" || key == "\033[13u") {
+            if (app_.waiting_question()) {
+                if (app_.send(editor_.draft)) {
+                    editor_ = {};
+                    sync_draft();
+                }
+                return view_.follow();
+            }
             if (suggestions_.open() && editor_.draft != suggestions_.current()) {
                 complete();
                 if (editor_.draft == "/new" || quits(editor_.draft)) return;

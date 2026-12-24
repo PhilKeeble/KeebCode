@@ -2,6 +2,37 @@
 
 Read [overview.md](overview.md) for the design and [AGENTS.md](AGENTS.md) before changes. Maintain this file as a handoff. Separate written code from verified behavior.
 
+## Windows build rule
+
+- [x] Replaced the root AGENTS.md build and test rules at the user's request: native Windows builds and host fixtures require a user-requested Windows task, and builds must use `scripts/build-windows.ps1`. On failure, retry that script with elevated access or ask the user to run it. No alternate compiler, generator or build entry point. Updated overview.md to match. This documentation change needs no build test.
+
+## Native PowerShell output
+
+- [x] Reproduce the reported `Write-Host` CLIXML using redirected `powershell.exe -EncodedCommand`. `-OutputFormat Text` alone did not remove it. Launching the same base64-encoded script through `-Command` kept host messages, warnings, a literal `<Objs>` result and `Write-Host -NoNewline` visible, returned exit 1 for a thrown error and preserved a native exit code of 7 in direct offline probes. Keep the original command wrapper and result path.
+- [x] The required `scripts/build-windows.ps1` configured and rebuilt the native executable with MSVC and Ninja after an elevated retry. It compiled `Process.cpp`, linked `bin/keebcode.exe`, and `--version` returned `KeebCode 0.1.0-dev`. Two managed-shell runs reached Ninja but stayed idle; they were stopped. The elevated run completed with exit code 0. No native model request or tool call was sent.
+- [x] Direct offline PowerShell 5.1 probes of the encoded script under `-Command` showed plain `Write-Host` and warning text, preserved `Write-Host -NoNewline` and literal `<Objs>` XML, showed a thrown error as ordinary text with exit 1, and retained native exit code 7. This uses the same wrapper and launch expression as the adapter, with no machine-specific filtering.
+- [ ] The new `WindowsHostTests.cpp` assertions for model result text, literal XML, no-newline and error output remain unrun through the required build script, which configures CTest off for routine launches. A live native tool round remains for the user to test.
+
+## Queued messages, interrupted reasoning and loop protection
+
+- [x] Replace live steering with a FIFO of user submissions. Deliver the queued text as one user message after the current model turn reaches a final answer. Preserve cancellation and completed tool exchanges.
+- [x] Replay verbatim exposed reasoning from an interrupted generation in its assistant `reasoning_content` field before the next user message. Keep incomplete answer and tool-call fragments display-only, and check context space without truncation.
+- [x] Detect repeated reasoning within a stream and across requests, plus repeated no-progress read, MCP and failed tool results. Leave successful shell, write and edit calls outside automatic tool-loop interruption. Latch a centered `Loop Detected` header warning until `/new`, including after history resume. On persistent repetition, retry once from the prior completed context without a new user message, then pause if it recurs.
+- [x] Replace steering fixtures, help and docs; verify exact wire bodies, queue order, cancellation, loop retry, history inspection/resume, and offline Docker build. The user approved the exact queue and reasoning-only assistant message for manual interruptions. For automatic loop stops, the user later approved omitting only the interrupted generation's reasoning from model context while keeping its full stream in local history, retaining prior completed reasoning and tools, and retrying without a recovery user message. Compaction logic remains unchanged. Detection checks roughly 256-token text windows in finer streaming increments, and tests cover the provided short, long, shuffled and punctuation patterns before roughly 1,000 estimated tokens. No native model calls during development.
+- The final `docker compose --progress plain build keebcode` used `scripts/build-linux.sh` through the Dockerfile and passed core, loopback, remote and HTTPS CTests plus packaged runtime and MCP fixtures. Synthetic loopback tests checked queue and manual cancellation wire payloads, automatic loop retry with and without completed tool exchanges, omission of the interrupted generation's reasoning, a second-loop pause, and history resume without inference. The core suite covered the user's four reasoning patterns across arbitrary stream boundaries and a single large provider delta. Native Windows and live model behavior remain unverified; this was a shared harness change, not a Windows-specific task.
+
+## Tool checkpoint after loop retry
+
+- [x] Reproduce the lost continuation: several tool calls in one assistant batch form one `Round`, but the planner only retained rounds when there were at least two. A loop retry can also leave a wire-empty continuation turn after the completed batch, while the resume check inspected only the last turn.
+- [x] Retain the latest complete batch and all its matching results, even if it exceeds the preferred recent share, subject to the actual context and reply-space checks. Look past wire-empty continuation turns for the retained result. Before an automatic tool checkpoint, pause with a specific recovery message when the plan cannot retain any completed result; do not generate a summary that cannot resume the tool task.
+- [x] `docker compose --progress plain build keebcode` used `scripts/build-linux.sh` and passed core, loopback, remote, HTTPS, packaged runtime and MCP checks. A core case covers two calls in one batch followed by an empty retry turn and verifies the summary excludes the batch while the continuation includes both results. The loopback case covers the automatic checkpoint and exact post-summary request with the same two results and no added user message. The existing four-round checkpoint and history-resume fixtures also pass. Native Windows and live model runs were not performed for this shared fix.
+
+## Clarifying question tool
+
+- [x] The user approved the exact `ask_user` tool definition and result format, then specified a taller input area with the colored question at the top and the editable answer below. One call per batch, available in Execute and Plan, with no new system prompt.
+- [x] The final `docker compose --progress plain build keebcode` passed core, loopback, remote and HTTPS CTests and both packaged runtime fixtures. The new loopback case checked the exact approved schema and answer result on the wire, a colored multiline question above a four-line answer, no request while waiting, mixed-batch rejection without shell execution, Esc cancellation without an incomplete call in the next request, and history resume without inference until the saved question was answered. Existing compaction and summary-request fixtures passed; summary requests still omit tools.
+- [ ] Native Windows verification remains open. `scripts/build-windows.ps1` produced no output or compiler activity in the managed shell and was stopped; no native model request or tool call was sent.
+
 ## Shared Windows and container configuration and skills
 
 - [x] Make the repository's `.keebcode/config/models.toml`, `settings.toml` and `skills/` the source of truth. The Windows launcher replaces home config and matching skill files on every `--windows` launch and removes native skill files absent from the repository. Keep missing-only seeding for history.

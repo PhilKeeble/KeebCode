@@ -94,7 +94,7 @@ function controls(s) {
   log.hidden = s.view === 'picker';
   el('compose').hidden = el('hints').hidden = s.view !== 'chat';
   el('staged').textContent = s.staged.map(n=>'['+n+']').join(' ');
-  el('send').textContent = s.busy ? 'Steer' : 'Send';
+  el('send').textContent = s.busy ? 'Queue' : 'Send';
 }
 
 function render(s) {

@@ -1,6 +1,7 @@
 #include "host/Files.hpp"
 #include "host/LogFile.hpp"
 #include "host/Process.hpp"
+#include "tools/Tools.hpp"
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -66,6 +67,35 @@ int main(int argc, char** argv) try {
           output.find("CLIXML") == output.npos &&
           output.find(fs::current_path().filename().string()) != output.npos,
           "PowerShell location without progress markup");
+    output.clear();
+    check(shell.run("Write-Host -NoNewline 'A'; Write-Host 'B'; "
+                    "Write-Output '<Objs>literal XML</Objs>'; "
+                    "[Console]::Error.WriteLine('<Objs>stderr XML</Objs>'); Write-Warning 'careful'",
+                    {}, {}, receive) == 0 &&
+          output.find("AB") != output.npos &&
+          output.find("<Objs>literal XML</Objs>") != output.npos &&
+          output.find("<Objs>stderr XML</Objs>") != output.npos &&
+          output.find("careful") != output.npos &&
+          output.find("CLIXML") == output.npos &&
+          output.find("InformationRecord") == output.npos,
+          "PowerShell host streams as text while preserving command XML");
+    output.clear();
+    std::string streamed;
+    auto result = command("Write-Host '---'; Write-Output '<Objs>model XML</Objs>'", {}, 4096, {},
+        [&](Kind kind, const std::string& text) {
+            if (kind == Kind::Output) streamed += text;
+        }, shell);
+    check(result.success && result.text.starts_with("OK shell exit=0\n") &&
+          result.text.find("---") != result.text.npos &&
+          result.text.find("<Objs>model XML</Objs>") != result.text.npos &&
+          result.text.find("CLIXML") == result.text.npos &&
+          streamed.find("CLIXML") == streamed.npos,
+          "Model tool result and streamed display use PowerShell text");
+    output.clear();
+    check(shell.run("throw 'expected failure'", {}, {}, receive) == 1 &&
+          output.find("expected failure") != output.npos &&
+          output.find("CLIXML") == output.npos && output.find("<Objs") == output.npos,
+          "PowerShell error as text");
     output.clear();
     check(shell.run("exit 7", {}, {}, receive) == 7, "PowerShell exit status");
     std::stop_source cancel;

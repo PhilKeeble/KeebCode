@@ -5,6 +5,7 @@
 
 namespace keeb {
 void Controller::check_budget() {
+    if (question_) return;
     const auto context = tokens_.current().context.tokens;
     const auto& p = settings_.current();
     const bool due = compaction_due(context, settings_.compaction, p);
@@ -39,6 +40,18 @@ bool Controller::checkpoint_for_compaction(const std::string& reason) {
     tokens_.recount(session_.history());
     journal_.end_turn(false, retained, tokens_.current());
     busy_ = false;
+    try {
+        const auto plan = plan_compaction(session_.history(), tokens_.current().context.tokens,
+                                          policy, settings_.current());
+        if (!plan.retains_tool_result) {
+            notice("Tool work paused. Compaction cannot retain a completed tool result. "
+                   "Use /compact or send a new instruction.", Kind::Error);
+            return true;
+        }
+    } catch (const std::exception& error) {
+        notice(std::string("Tool work paused. ") + error.what(), Kind::Error);
+        return true;
+    }
     if (auto_compact(reason)) resume_after_compaction_ = true;
     else notice("Tool work paused. Use /compact or send a new instruction.", Kind::Error);
     return true;
@@ -149,6 +162,7 @@ void Controller::accept_summary() {
         }
     }
     check_budget();
+    deliver_queued();
 }
 
 void Controller::finish_summary(bool success) {

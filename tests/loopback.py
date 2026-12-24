@@ -16,8 +16,10 @@ from tool_flow import exercise_tools
 from history_flow import exercise_history
 from selection_flow import exercise_selection
 from scroll_flow import exercise_scrolling
-from steering_flow import exercise_steering
+from queue_flow import exercise_queue
+from loop_flow import exercise_loops
 from snapshot_flow import exercise_snapshots
+from question_flow import exercise_questions
 
 
 class Chat(BaseHTTPRequestHandler):
@@ -50,10 +52,12 @@ class Chat(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Transfer-Encoding", "chunked")
         self.end_headers()
-        reply, prompt, completion, reasoning, reason = (
-            self.server.script.pop(0) if self.server.script else
-            (self.server.reply, 70, 4, 3, self.server.reason))
-        events = [{"choices": [{"delta": {"reasoning_content": "checking"}}]}]
+        item = self.server.script.pop(0) if self.server.script else (
+            self.server.reply, 70, 4, 3, self.server.reason)
+        reply, prompt, completion, reasoning, reason = item[:5]
+        thinking_parts = item[5] if len(item) > 5 else ["checking"]
+        events = [{"choices": [{"delta": {"reasoning_content": part}}]}
+                  for part in thinking_parts]
         if isinstance(reply, list):
             for index, (name, inputs) in enumerate(reply):
                 encoded = json.dumps(inputs)
@@ -433,7 +437,10 @@ def exercise_automatic(server, config):
         wait_for(b"Context 411/1000")
         assert server.requests[-1]["messages"] == [
             original[0], {"role": "assistant", "content": summary}, *tail, kept,
-            {"role": "user", "content": "continue"}, {"role": "user", "content": "finish"}]
+            {"role": "assistant", "content": "", "reasoning_content": "checking"},
+            {"role": "user", "content": "continue"},
+            {"role": "assistant", "content": "", "reasoning_content": "checking"},
+            {"role": "user", "content": "finish"}]
 
         reset()
         server.script = [("above", 901, 4, 3, "stop"), ("x" * 4000, 850, 3, 0, "stop")]
@@ -516,10 +523,10 @@ def exercise_tool_checkpoint(server, config):
         'model = "fixture"\ncontext = 10000\nmax_tokens = 0\n')
     server.requests.clear()
     server.script = [
-        ([("list", {})], 3000, 6, 0, "tool_calls"),
-        ([("list", {})], 5000, 6, 0, "tool_calls"),
-        ([("list", {})], 7000, 6, 0, "tool_calls"),
-        ([("list", {})], 9440, 6, 0, "tool_calls"),
+        ([("list", {"offset": 0})], 3000, 6, 0, "tool_calls"),
+        ([("list", {"offset": 1})], 5000, 6, 0, "tool_calls"),
+        ([("list", {"offset": 2})], 7000, 6, 0, "tool_calls"),
+        ([("list", {"offset": 3})], 9440, 6, 0, "tool_calls"),
         ("Progress and next action.", 9700, 8, 0, "stop"),
         ("AUTO_CONTINUED", 120, 4, 0, "stop"),
     ]
@@ -572,6 +579,51 @@ def exercise_tool_checkpoint(server, config):
         assert child.wait(timeout=3) == 0
 
 
+def exercise_single_batch_checkpoint(server, config):
+    (config / "config" / "settings.toml").write_text(
+        '[tools]\nenabled = ["list"]\n'
+        '[compaction]\nautomatic = true\ntrigger_percent = 94\n'
+        'keep_recent_percent = 5\npreview_autocompact = false\n'
+        '[prompts]\ncompaction = "fixture summary"\n')
+    (config / "config" / "models.toml").write_text(
+        '[general]\nmodel = "test"\n'
+        f'[test]\nendpoint = "http://127.0.0.1:{server.server_port}/v1/"\n'
+        'model = "fixture"\ncontext = 10000\nmax_tokens = 0\n')
+    server.requests.clear()
+    server.script = [
+        ("first result", 6000, 6, 0, "stop"),
+        ([("list", {"path": ".", "offset": 0}),
+          ("list", {"path": ".", "offset": 1})], 9300, 6, 0, "tool_calls"),
+        ("handoff", 3000, 6, 0, "stop"),
+        ("AUTO_SINGLE_BATCH", 600, 6, 0, "stop"),
+    ]
+    with terminal(str(config.parent), 120) as (master, child, wait_for, _):
+        os.write(master, b"prior\r")
+        wait_for(b"first result")
+        os.write(master, b"inspect both\r")
+        wait_for(b"AUTO_SINGLE_BATCH", timeout=10)
+        assert len(server.requests) == 4
+        summary = server.requests[2]
+        assert "tools" not in summary
+        assert summary["messages"] == [
+            {"role": "user", "content": "prior"},
+            {"role": "assistant", "content": "first result", "reasoning_content": "checking"},
+            {"role": "user", "content": "inspect both"},
+            {"role": "user", "content": "fixture summary"},
+        ]
+        resumed = server.requests[3]["messages"]
+        assert resumed[:3] == [
+            {"role": "user", "content": "prior"},
+            {"role": "assistant", "content": "handoff"},
+            {"role": "user", "content": "inspect both"},
+        ]
+        assert len(resumed[3]["tool_calls"]) == 2
+        assert resumed[3]["reasoning_content"] == "checking"
+        assert [m["role"] for m in resumed[4:]] == ["tool", "tool"]
+        os.write(master, b"/quit\r")
+        assert child.wait(timeout=3) == 0
+
+
 def exercise(server, home):
     config = Path(home) / ".keebcode"
     config.mkdir()
@@ -619,10 +671,13 @@ def exercise(server, home):
     exercise_compaction(server, config)
     exercise_automatic(server, config)
     exercise_tool_checkpoint(server, config)
+    exercise_single_batch_checkpoint(server, config)
     exercise_tools(server, config, terminal)
-    exercise_steering(server, terminal)
+    exercise_queue(server, terminal)
+    exercise_loops(server, terminal)
     exercise_history(server, terminal)
     exercise_snapshots(server, terminal)
+    exercise_questions(server, home, terminal)
 
 
 @contextmanager

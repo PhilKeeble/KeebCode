@@ -52,18 +52,41 @@ void Session::begin(std::string user) {
 }
 
 void Session::begin_continuation() {
-    if (pending_active_ || !can_continue_from_tool())
+    if (pending_active_ || (!can_continue_from_tool() &&
+        (turns_.empty() || !turns_.back().loop_omitted || !turns_.back().answer.empty())))
         throw std::logic_error("No completed tool exchange to continue.");
     pending_ = {};
     pending_active_ = true;
 }
 
+void Session::omit_looped_generation() {
+    if (!pending_active_) throw std::logic_error("No active looped generation.");
+    // The journal and transcript retain the full stream for local inspection.
+    // Only this unfinished generation is omitted from subsequent requests.
+    pending_.answer.clear();
+    pending_.reasoning.clear();
+    pending_.loop_omitted = true;
+}
+
+std::optional<std::size_t> continuable_tool_turn(History history) {
+    for (std::size_t index = history.turns.size(); index > 0; --index) {
+        const auto& turn = history.turns[index - 1];
+        // A checkpoint after a loop retry can save an empty continuation
+        // turn. It contributes no wire messages, so look past it.
+        if (turn.user.empty() && turn.answer.empty() && turn.reasoning.empty() &&
+            turn.rounds.empty() && turn.steering.empty()) continue;
+        if (turn.rounds.empty() ||
+            (!turn.answer.empty() && !(history.summarized && index == 1))) return std::nullopt;
+        const auto& calls = turn.rounds.back().calls;
+        if (!calls.empty() && std::ranges::all_of(calls,
+            [](const Call& call) { return !call.result.empty(); })) return index - 1;
+        return std::nullopt;
+    }
+    return std::nullopt;
+}
+
 bool Session::can_continue_from_tool() const {
-    if (turns_.empty() || turns_.back().rounds.empty() ||
-        (!turns_.back().answer.empty() && !(summarized_ && turns_.size() == 1)))
-        return false;
-    const auto& calls = turns_.back().rounds.back().calls;
-    return !calls.empty() && std::ranges::all_of(calls, [](const Call& call) { return !call.result.empty(); });
+    return continuable_tool_turn(history()).has_value();
 }
 
 void Session::steer(std::string text) {
@@ -94,7 +117,6 @@ Turn Session::take_interrupted() {
     auto turn = std::exchange(pending_, {});
     pending_active_ = false;
     turn.answer.clear();
-    turn.reasoning.clear();
     // Calls run sequentially. Only the last batch can have a suffix without
     // results. Never replay those calls or invent placeholder responses.
     if (!turn.rounds.empty()) {
@@ -172,6 +194,7 @@ void Session::replace_prefix(std::size_t count, std::size_t keep_rounds, std::st
     // Preserve the first user message, pins and the entire display transcript.
     turns_.front().answer = std::move(summary);
     turns_.front().reasoning.clear();
+    turns_.front().loop_omitted = false;
     if (keep_rounds) {
         auto& boundary = turns_[count - 1];
         const auto drop = boundary.rounds.size() - keep_rounds;

@@ -1,5 +1,5 @@
 [tools]
-enabled = ["read", "write", "edit", "search", "find", "shell", "list"]
+enabled = ["read", "write", "edit", "search", "find", "shell", "list", "ask_user"]
 
 [compaction]
 enabled = true

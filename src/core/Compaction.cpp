@@ -32,19 +32,28 @@ Plan plan_compaction(History history, std::int64_t active_tokens,
     // within the same recent-token budget instead of summarizing all of them.
     const auto& boundary = history.turns[plan.prefix - 1];
     std::int64_t recent_rounds = 0;
-    if (boundary.answer.empty() && boundary.rounds.size() > 1) {
-        for (std::size_t count = 1; count < boundary.rounds.size(); ++count) {
+    if (boundary.answer.empty() && !boundary.rounds.empty()) {
+        // If the original task is the only older turn, leave at least one
+        // exchange for the summary. Other older turns provide that material.
+        const auto max_keep = boundary.rounds.size() - (plan.prefix == 1 ? 1u : 0u);
+        for (std::size_t count = 1; count <= max_keep; ++count) {
             const auto first = boundary.rounds.size() - count;
             std::int64_t candidate = plan.prefix > 1 ? message_tokens(boundary.user) : 0;
             for (auto i = first; i < boundary.rounds.size(); ++i)
                 candidate += round_tokens(boundary.rounds[i]);
             for (const auto& steer : boundary.steering)
                 if (steer.after_rounds >= first) candidate += message_tokens(steer.text);
-            if (recent + candidate > keep) break;
+            // A continuation needs one complete batch, even when it contains
+            // several calls or exceeds the preferred recent-history share.
+            if (count > 1 && recent + candidate > keep) break;
             plan.keep_rounds = count;
             recent_rounds = candidate;
         }
     }
+
+    if (const auto source = continuable_tool_turn(history))
+        plan.retains_tool_result = *source >= plan.prefix ||
+            (*source + 1 == plan.prefix && plan.keep_rounds > 0);
 
     plan.before = active_tokens;
     plan.retained = recent + recent_rounds + protected_tokens(history) +

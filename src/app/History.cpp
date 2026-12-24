@@ -70,9 +70,25 @@ void Controller::resume_history(Replay& saved) {
     settings_ = std::move(config);
     initial_notices_.clear();
     session_ = std::move(saved.session);
+    queued_messages_ = std::move(saved.queued);
+    queued_bytes_ = 0;
+    for (const auto& message : queued_messages_)
+        queued_bytes_ += message.size() + (queued_bytes_ ? 2 : 0);
+    loop_detected_ = saved.loop_detected;
+    loop_interruption_ = tool_loop_persistent_ = loop_recovery_used_ = false;
+    loop_detector_.reset();
+    question_ = std::move(saved.question);
     staged_.clear();
     tokens_ = saved.tokens;
     mode_ = mode == "Plan" ? Mode::Plan : Mode::Execute;
+    if (question_) {
+        tokens_.resume_tools();
+        turn_tools_ = tools_for_mode(settings_.tools, mode_, false);
+        call_index_ = 0;
+        auto call = session_.pending().rounds.back().calls.at(0);
+        execution_ = Execution{std::move(call), static_cast<std::size_t>(turn_tools_.max_result_bytes)};
+        execution_->queued = false;
+    }
     schemas_counted_ = saved.counted;
     summary_attempted_ = saved.summary_attempted;
     resume_after_compaction_ = false;

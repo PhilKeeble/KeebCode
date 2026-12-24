@@ -8,6 +8,7 @@ const char* label(Kind k) {
     switch (k) {
         case Kind::User: return "You";
         case Kind::Steering: return "Steering";
+        case Kind::Queued: return "Queued";
         case Kind::Thinking: return "Thinking";
         case Kind::Answer: return "Assistant";
         case Kind::Info: return "Info";
@@ -107,7 +108,8 @@ Json Remote::snapshot(const Json& req, const Controller& app, const Suggestions&
             if (part.more || cur.space < 4) { cur.more = true; break; }
         }
     }
-    std::string status = app.compacting() ? "Compacting" : app.steering() ? "Steering" : app.executing() ? "Running" :
+    std::string status = app.loop_detected() ? "Loop Detected" : app.compacting() ? "Compacting" :
+                         app.queued_count() ? "Message queued" : app.executing() ? "Running" :
                          app.preparing_tool() ? "Preparing" : app.busy() ? "Streaming" :
                          app.reviewing() ? "Review summary" : "Ready";
     Json result{{"ticket",ticket()},{"epoch",epoch},{"reset",reset},

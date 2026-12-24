@@ -305,7 +305,8 @@ def exercise_activity(server, config, terminal):
 def exercise_long_turn(server, config, terminal):
     (config / "config" / "settings.toml").write_text('[tools]\nenabled = ["list"]\n')
     server.requests.clear()
-    server.script = [([("list", {"path": "tree/inner"})], 100*i, 10, 3, "stop") for i in range(1, 21)]
+    server.script = [([("list", {"path": "tree/inner", "offset": i - 1})], 100*i, 10, 3, "stop")
+                     for i in range(1, 21)]
     server.script += [("finished", 2100, 10, 3, "stop"), ("next", 2200, 10, 3, "stop")]
     with terminal(str(config.parent), 140) as (master, child, wait_for, _):
         os.write(master, b"long turn\r")

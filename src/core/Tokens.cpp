@@ -31,8 +31,8 @@ std::int64_t round_tokens(const Round& round) {
 std::int64_t turn_tokens(const Turn& turn) {
     if (turn.measured_tokens > 0) return turn.measured_tokens;
     auto count = turn.user.empty() ? 0 : message_tokens(turn.user);
-    if (!turn.answer.empty()) count += message_tokens(turn.answer) +
-                                      (turn.reasoning.empty() ? 0 : estimate(turn.reasoning.size()));
+    if (!turn.answer.empty() || !turn.reasoning.empty())
+        count += message_tokens(turn.answer) + estimate(turn.reasoning.size());
     for (const auto& steer : turn.steering) count += message_tokens(steer.text);
     for (const auto& round : turn.rounds) count += round_tokens(round);
     return count;
@@ -56,6 +56,7 @@ std::int64_t TurnMeter::interrupted_size(const Turn& pending) const {
         total += round_tokens(pending.rounds[i]);
     for (auto i = counted_.steers; i < pending.steering.size(); ++i)
         total += message_tokens(pending.steering[i].text);
+    if (!pending.reasoning.empty()) total += message_tokens("") + estimate(pending.reasoning.size());
     return total;
 }
 

@@ -11,6 +11,7 @@
 #include "ui/WindowsInput.hpp"
 #include <clocale>
 #include "core/Compaction.hpp"
+#include "core/LoopDetector.hpp"
 #include "history/Project.hpp"
 #include "net/Sse.hpp"
 #include "tools/ShellOutput.hpp"
@@ -200,13 +201,20 @@ void configuration(const char* directory) {
             names.push_back(item.at("function").at("name").string());
         return names;
     };
-    check(tool_names(Mode::Execute) == std::vector<std::string>{"read", "write", "edit", "search", "find", "shell", "list"},
+    check(tool_names(Mode::Execute) == std::vector<std::string>{"read", "write", "edit", "search", "find", "shell", "list", "ask_user"},
           "Default Execute tools");
-    check(tool_names(Mode::Plan) == std::vector<std::string>{"read", "search", "find", "list"},
+    check(tool_names(Mode::Plan) == std::vector<std::string>{"read", "search", "find", "list", "ask_user"},
           "Default Plan tools");
     const auto with_zword = tools_for_mode(settings.tools, Mode::Execute, true);
-    check(with_zword.enabled == std::vector<std::string>{"read", "write", "edit", "search", "find", "list"},
+    check(with_zword.enabled == std::vector<std::string>{"read", "write", "edit", "search", "find", "list", "ask_user"},
           "Zword removes model shell only");
+    const auto schema = definitions(settings.tools).back();
+    check(schema == Json{{"type", "function"}, {"function", Json{
+        {"name", "ask_user"},
+        {"description", "Ask the user one clarifying question and pause until they answer. Use when an answer is needed to continue."},
+        {"parameters", Json{{"type", "object"}, {"properties", Json{{"question", Json{{"type", "string"}}}}},
+                             {"required", Json::Array{"question"}}}}
+    }}}, "Approved question schema");
     const auto& c = settings.compaction;
     const auto& profile = settings.current();
     const auto request = Json::parse(request_body(profile, {}, "Hello"));
@@ -236,7 +244,7 @@ void configuration(const char* directory) {
     })"), "NemoChonk exact request options");
     const auto with_tools = Json::parse(request_body(nemochonk, {}, "Hello", &settings.tools));
     check(with_tools.at("preserve_thinking") == true && with_tools.at("reasoning_effort") == "max" &&
-          with_tools.at("tools").array().size() == 7 && !with_tools.contains("tool_choice") &&
+          with_tools.at("tools").array().size() == 8 && !with_tools.contains("tool_choice") &&
           !with_tools.contains("response_format"), "NemoChonk ordinary tool request");
     for (const auto& tool : with_tools.at("tools").array())
         check(!tool.at("function").contains("strict"), "Do not claim strict tool arguments");
@@ -703,6 +711,48 @@ void long_tool_compaction() {
           "Repeat compaction keeps only the newest tool exchange");
 }
 
+void single_batch_compaction() {
+    Session session;
+    session.begin("original task");
+    session.append(Kind::Answer, std::string(1200, 'x'));
+    session.finish(true);
+    session.begin("inspect both files");
+    session.append(Kind::Thinking, "Completed inspection plan.");
+    session.begin_round({{"call_a", "read", "{\"path\":\"a\"}", {}},
+                         {"call_b", "read", "{\"path\":\"b\"}", {}}});
+    session.result(0, std::string(200, 'a'));
+    session.result(1, std::string(200, 'b'));
+    session.finish(false);
+    session.begin_continuation();
+    session.finish(false); // An empty retry checkpoint follows the completed batch.
+
+    Compaction policy;
+    policy.prompt = "handoff";
+    policy.recent_percent = 5;
+    Profile profile;
+    profile.context = 4096;
+    profile.max_tokens = 128;
+    auto history = session.history();
+    auto plan = plan_compaction(history, history_tokens(history), policy, profile);
+    check(plan.prefix == 2 && plan.keep_rounds == 1 && plan.retains_tool_result,
+          "Keep one completed batch even when it has several calls and exceeds recent share");
+    auto older = summary_turns(history, plan.prefix, plan.keep_rounds);
+    check(older.size() == 2 && older.back().rounds.empty(),
+          "Summary request excludes the retained batch");
+    session.replace_prefix(plan.prefix, plan.keep_rounds, "summary");
+    check(session.can_continue_from_tool(),
+          "Empty retry checkpoint does not hide the retained tool result");
+    auto body = Json::parse(request_body(profile, session.history(), ""));
+    const auto& messages = body.at("messages").array();
+    check(messages.size() == 6 && messages[0].at("content") == "original task" &&
+          messages[1].at("content") == "summary" &&
+          messages[2].at("content") == "inspect both files" &&
+          messages[3].at("reasoning_content") == "Completed inspection plan." &&
+          messages[3].at("tool_calls").array().size() == 2 &&
+          messages[4].at("role") == "tool" && messages[5].at("role") == "tool",
+          "Continuation replays both completed call results after the summary");
+}
+
 void workspace_instructions() {
     const std::string rules = "  保留\r\n" + std::string(150000, 'x') + "\n";
     Session session(rules);
@@ -808,6 +858,141 @@ void project_names() {
     check(project_history_prefix("/projects/Root") == "root-", "System names need no remapping");
     check(project_history_prefix("/projects/My Code") == "my_code-", "Workspace name normalization");
 }
+
+void loop_detection() {
+    LoopDetector detector;
+    detector.begin_generation();
+    check(detector.reasoning("A short preface. ") == LoopLevel::None, "Ordinary reasoning is not a loop");
+    LoopLevel level = LoopLevel::None;
+    for (int i = 0; i < 40; ++i) {
+        level = detector.reasoning("I'm ");
+        if (level == LoopLevel::Persistent) break;
+    }
+    check(level == LoopLevel::Persistent, "Short repeated reasoning is caught within a small window");
+    detector.begin_generation();
+    check(detector.reasoning(std::string(80, '?')) == LoopLevel::Detected,
+          "Repeated punctuation raises an early warning");
+    check(detector.reasoning(std::string(64, '?')) == LoopLevel::Persistent,
+          "Repeated punctuation is interrupted after confirmation");
+
+    detector.begin_generation();
+    const std::string paragraph = "Review the existing interface and verify the exact result before continuing. ";
+    check(detector.reasoning(paragraph.substr(0, 19)) == LoopLevel::None,
+          "Fragment boundaries are not pattern boundaries");
+    detector.reasoning(paragraph.substr(19));
+    detector.reasoning(paragraph);
+    check(detector.reasoning(paragraph) == LoopLevel::Detected,
+          "Repeated sentence reaches the warning threshold");
+    check(detector.reasoning(paragraph) == LoopLevel::Persistent,
+          "Continued repetition reaches the interruption threshold");
+
+    detector.begin_generation();
+    std::string long_paragraph;
+    unsigned state = 17;
+    for (int i = 0; i < 2500; ++i) {
+        state = state * 1664525u + 1013904223u;
+        long_paragraph += char('a' + (state >> 16) % 26);
+    }
+    check(detector.reasoning(long_paragraph) == LoopLevel::None,
+          "A nonrepeating paragraph stays clear");
+    check(detector.reasoning(long_paragraph.substr(0, 1024)) == LoopLevel::Detected,
+          "A repeated 256-token window catches a paragraph before it repeats in full");
+    check(detector.reasoning(long_paragraph.substr(1024, 256)) == LoopLevel::Persistent,
+          "A continued paragraph repeat confirms the loop before 1000 estimated tokens");
+
+    detector.reset();
+    for (int i = 0; i < 3; ++i) {
+        detector.begin_generation();
+        detector.reasoning(std::string(160, 'a') + " unique ending");
+        level = detector.finish_reasoning();
+    }
+    check(level == LoopLevel::Detected, "Reasoning repeated across generations is detected");
+    detector.begin_generation();
+    detector.reasoning(std::string(160, 'a') + " unique ending");
+    check(detector.finish_reasoning() == LoopLevel::Persistent,
+          "Reasoning repeated across four generations persists");
+
+    detector.reset();
+    for (int i = 0; i < 4; ++i)
+        level = detector.tool("read", "{\"path\":\"a\"}", "OK same output", true);
+    check(level == LoopLevel::Persistent, "Identical read and result are a persistent tool loop");
+    detector.reset();
+    for (int i = 0; i < 4; ++i) {
+        detector.tool("list", "{\"path\":\".\"}", "OK same listing", true);
+        level = detector.tool("search", "{\"query\":\"x\"}", "OK same hits", true);
+    }
+    check(level == LoopLevel::Persistent, "Alternating tool cycles are detected");
+    detector.reset();
+    for (int i = 0; i < 4; ++i)
+        level = detector.tool("shell", "{\"command\":\"echo changed\"}", "", true);
+    check(level == LoopLevel::None, "Successful shell calls can have side effects");
+    detector.reset();
+    for (int i = 0; i < 4; ++i)
+        level = detector.tool("zword_read_symbols", "{\"binary_id\":\"a\"}",
+                              "same symbols", true);
+    check(level == LoopLevel::Persistent, "Repeated MCP inspection results are detected");
+    detector.reset();
+    for (int i = 0; i < 4; ++i)
+        level = detector.tool("read", "{\"path\":\"a\"}", "OK " + std::to_string(i), true);
+    check(level == LoopLevel::None, "Changing results are progress");
+
+    // The real journal examples were split across records in the middle of
+    // phrases, so neither a record nor an SSE delta is a loop boundary.
+    detector.reset();
+    detector.begin_generation();
+    const std::string fields = "`PasswordAge`, `AccountExpires`, `PasswordExpires`, "
+        "`LogonWorkstation`, `LogonScript`, `ProfilePath`, `HomeDirectory`, "
+        "`HomeDirectoryDrive`, `LogonHours`, `LogonCount`, `BadPasswordCount`, "
+        "`PasswordLastSet`, ";
+    const std::string field_stream = "Initial analysis. " + fields + fields + fields + fields + fields;
+    std::size_t field_stop = field_stream.size();
+    for (std::size_t offset = 0; offset < field_stream.size(); offset += 97) {
+        level = detector.reasoning(std::string_view(field_stream).substr(offset, 97));
+        if (level == LoopLevel::Persistent) { field_stop = offset + 97; break; }
+    }
+    check(level == LoopLevel::Persistent && field_stop < 4096,
+          "Repeated field list stops within roughly 1000 estimated tokens");
+    detector.begin_generation();
+    check(detector.reasoning(field_stream) == LoopLevel::Persistent,
+          "A single provider delta can warn and confirm a reasoning loop");
+
+    detector.reset();
+    detector.begin_generation();
+    const char* thoughts[] = {"Emitting.", "Let me write.", "Done.", "OK.",
+        "Hmm.", "Alright.", "Writing.", "Let me emit the tool calls.",
+        "Writing the tool calls."};
+    unsigned choice = 41;
+    std::size_t phrase_bytes = 0;
+    level = LoopLevel::None;
+    for (int i = 0; i < 100 && level != LoopLevel::Persistent; ++i) {
+        choice = choice * 1664525u + 1013904223u;
+        const std::string phrase = std::string(thoughts[(choice >> 16) % 9]) + "\n\n";
+        phrase_bytes += phrase.size();
+        level = detector.reasoning(phrase);
+    }
+    check(level == LoopLevel::Persistent && phrase_bytes < 4096,
+          "Shuffled low-novelty thoughts stop within roughly 1000 estimated tokens");
+
+    detector.reset();
+    detector.begin_generation();
+    const std::string kdc_cycle =
+        "Perhaps 0x10000 refers to a credential flag rather than account control. "
+        "I'll inspect the no-padata branch and the structure field at offset 0x118. "
+        "The field might instead be UserAccountControl, because the ticket info "
+        "copies that value and passes the same record to KdcGetUserKeys. "
+        "I need to break this loop by checking known constants, but the supported "
+        "etypes bitmask makes me reconsider the same two possibilities. ";
+    const std::string kdc_stream = "Earlier useful investigation. " +
+        kdc_cycle + kdc_cycle + kdc_cycle + kdc_cycle;
+    level = LoopLevel::None;
+    std::size_t kdc_stop = kdc_stream.size();
+    for (std::size_t offset = 0; offset < kdc_stream.size(); offset += 173) {
+        level = detector.reasoning(std::string_view(kdc_stream).substr(offset, 173));
+        if (level == LoopLevel::Persistent) { kdc_stop = offset + 173; break; }
+    }
+    check(level == LoopLevel::Persistent && kdc_stop < 4096,
+          "A long self-acknowledged reasoning cycle stops before 1000 estimated tokens");
+}
 }
 
 int main(int argc, char** argv) try {
@@ -832,10 +1017,12 @@ int main(int argc, char** argv) try {
     steering();
     compaction();
     long_tool_compaction();
+    single_batch_compaction();
     workspace_instructions();
     large_windows();
     measured_tail();
     project_names();
+    loop_detection();
     std::cout << "Core checks passed\n";
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';

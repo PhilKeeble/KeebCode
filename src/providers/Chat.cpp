@@ -58,6 +58,9 @@ std::string request_body(Json request, History history, const std::string& user,
             if (replay_reasoning && !turn.reasoning.empty())
                 assistant["reasoning_content"] = turn.reasoning;
             messages.push_back(std::move(assistant));
+        } else if (turn.answer.empty() && replay_reasoning && !turn.reasoning.empty()) {
+            messages.push_back({{"role", "assistant"}, {"content", ""},
+                                {"reasoning_content", turn.reasoning}});
         }
     }
     if (!user.empty()) messages.push_back({{"role", "user"}, {"content", user}});

@@ -51,7 +51,7 @@ From the project directory, run `C:\Tools\KeebCode\keebcode.ps1 --remote`. Open 
 
 **Anyone who can reach the address can read the unredacted session, browse project history and run shell commands.** HTTP is unencrypted and has no login. Use only on a trusted network. The Host and Origin checks restrict browser requests and provide no authentication. Keep port 8081 off the public internet. Ordinary launches publish no port.
 
-The phone and terminal share one controller. You can send, steer, stop, change mode or thinking, choose models and skills, inspect requests, browse and resume sessions, and run commands. Scroll and unsent drafts are local to each screen. Finish or clear a terminal draft before submitting from the phone. A submitted `!` command and its output appear on both screens and stay out of model requests and history.
+The phone and terminal share one controller. You can send, queue, stop, change mode or thinking, choose models and skills, inspect requests, browse and resume sessions, and run commands. Scroll and unsent drafts are local to each screen. Finish or clear a terminal draft before submitting from the phone. A submitted `!` command and its output appear on both screens and stay out of model requests and history.
 
 Type `/remote` in the TUI to stop the listener and close clients, or use Disconnect on the phone. The TUI can turn access back on with `/remote`. Docker keeps the port mapping until the container exits. An open browser tab can reconnect when access returns. Close remote tabs when finished. A normal launch requires restarting with `--remote` to publish the port.
 
@@ -98,7 +98,7 @@ History is on by default. Under `[history]`, set `enabled = false` to disable re
 
 Open `/history`, select a session with Up/Down and press Enter to view it. Scroll as in chat. Left/Right choose a request and F2 shows its exact JSON body, including historical tools and settings. Esc goes back. Press R from the list or transcript to continue in the original file. Browsing and resuming send no requests and rerun no actions.
 
-Resume restores the original task, workspace instructions, activated skills, pins, accepted summaries, user messages, steering, completed replies and every recorded tool call with its result, including cancellation. The configured profile must still match the saved model and endpoint. The next message uses the currently enabled tool definitions. Partial replies, incomplete calls, marks, reasoning and display diffs stay out of model context. A call that lost its result may have changed files. Inspect the workspace before continuing after a crash. Resume restores the conversation only. A new container has its own processes and temporary files.
+Resume restores the original task, workspace instructions, activated skills, pins, accepted summaries, user messages, queued messages, exposed reasoning and every recorded tool call with its result, including cancellation. The configured profile must still match the saved model and endpoint. The next message uses the currently enabled tool definitions. Partial replies, incomplete calls, marks and display diffs stay out of model context. A call that lost its result may have changed files. Inspect the workspace before continuing after a crash. Resume restores the conversation only. A new container has its own processes and temporary files.
 
 For evaluation, each record has a sequence ID, UTC timestamp, turn and request number. Request events reference a saved options record and the preceding transcript instead of duplicating the context. Request endings include usage and estimate flags, latency to first output (including streamed tool calls) and first answer text in milliseconds (-1 if absent), total duration and finish reason. Tool results include status and duration.
 
@@ -129,7 +129,7 @@ Type `/zword` to start its MCP server and make its compact 22-tool catalog avail
 
 | Input | Action |
 | --- | --- |
-| Enter | Send a message or steer the active turn |
+| Enter | Send a message or queue it during an active turn |
 | Shift+Enter | Newline if the terminal reports the modifier separately |
 | Tab | Cycle configured thinking levels |
 | Shift+Tab | Switch between Execute and Plan while idle |
@@ -169,17 +169,19 @@ After Ctrl+A, typing or pasting replaces the selected draft. Esc clears the sele
 
 The PowerShell launcher requests Win32 input mode for interactive Windows Terminal sessions. This lets the terminal report Shift+Enter and Shift+Tab with their modifiers through Docker without a global keybinding. Other terminals use the modified-key protocol. If a terminal or intermediary sends only a plain carriage return for Shift+Enter, it is indistinguishable from Enter.
 
-## Steering a turn
+## Queued messages and loop protection
 
-Press Enter with a new instruction while the model is thinking, answering or preparing a tool. KeebCode interrupts the stream and starts a new request in the same turn. The transcript labels the correction **You  /  Steering**. If a batch is already running, **Steering after batch** means all its tools will finish before the next request. Esc stops the turn without restarting it. Submitted steering stays in context. Changes already made remain on disk.
+Press Enter with a new message while the model is working to queue it without interrupting. KeebCode lets the current turn finish, then joins queued messages in order with a blank line between them and sends the result as one user message. The transcript labels each submission **You  /  Queued**. Esc cancels active work; completed file changes remain on disk. If messages are queued, KeebCode sends them after cancellation as the next turn.
 
-The new request resends the active conversation, the original task and completed tool exchanges, then your correction verbatim as a user message. Multiple corrections stay in order. Interrupted partial answers and their incomplete thinking remain visible in the transcript and history only. Completed earlier reasoning stays attached to its assistant message. A steering message that would exceed the budget stays in the editor. Slash commands, local ! commands and summary generation do not send steering messages.
+After a manual interruption, KeebCode replays all exposed reasoning from the unfinished generation as an assistant message with empty content and its original `reasoning_content`, followed by your next message. Incomplete answer text and tool-call fragments stay local. If the full context cannot fit, the next message is held without truncation. Automatic loop interruptions omit only the looped generation's reasoning from model context.
+
+The harness watches for repeated reasoning within a stream and across requests, and for identical read, MCP or error results repeated across tool calls. A detected pattern latches **Loop Detected** at the top center until `/new`, including after history resume. If repetition continues, KeebCode interrupts and retries once with the original task, completed reasoning and completed tool exchanges. The interrupted generation's reasoning stays in local history for inspection but is omitted from model context; the retry adds no user message. If it loops again, KeebCode pauses for your input. Queued user messages take priority over the automatic retry. Manual cancellation still replays all exposed reasoning.
 
 ## Tools and commands
 
-**Execute** is the startup mode and allows tools enabled in [settings.toml](.keebcode/config/settings.toml), except `shell` while Zword is connected. **Plan** limits workspace tools to enabled members of `read`, `search`, `find` and `list`. It rejects `shell`, `write` and `edit` even if the model requests them. Switching keeps the conversation, including prior tool exchanges, and adds no prompt. Finish or cancel active work and resolve any summary review before switching. The selected mode survives /new, /reload and model changes.
+**Execute** is the startup mode and allows tools enabled in [settings.toml](.keebcode/config/settings.toml), except `shell` while Zword is connected. **Plan** limits workspace tools to enabled members of `read`, `search`, `find`, `list` and `ask_user`. It rejects `shell`, `write` and `edit` even if the model requests them. Switching keeps the conversation, including prior tool exchanges, and adds no prompt. Finish or cancel active work and resolve any summary review before switching. The selected mode survives /new, /reload and model changes.
 
-The repository settings enable seven tools. Add `"list"` to an existing `[tools]` enabled array to use folder listings. For text-only chat, set `enabled = []` under `[tools]`. Use /reload to apply changes.
+The repository settings enable eight tools. For text-only chat, set `enabled = []` under `[tools]`. Use /reload to apply changes.
 
 **Your own ! commands can change files in either mode.** Each command starts a fresh noninteractive Bash in the workspace with `pipefail`. Check individual commands with `!command -v NAME`. Local ! input and output stay out of model traffic and token totals.
 
@@ -192,6 +194,7 @@ The repository settings enable seven tools. Add `"list"` to an existing `[tools]
 | find | Match file basenames with * and ?. Returns absolute file paths. Both find and search support a starting path and a match offset for paging. |
 | list | Show immediate entries as absolute paths, including dotfiles, under an optional path. Defaults to the workspace root. Directories come first with a trailing slash. PARTIAL gives the next zero-based entry offset and total count. |
 | shell | Run Bash immediately with `pipefail`. Stream combined stdout and stderr and show exit status. Optional positive integer `timeout_seconds` applies only to this call. |
+| ask_user | Ask one clarifying question and wait for your response. The question appears in rose at the top of a taller input area; type below it and press Enter. Esc cancels the turn. Your answer becomes that call's tool result. |
 
 Relative paths start in `/projects/<normalized-folder-name>`. Absolute paths can target container directories such as `/tmp`, `/var/tmp`, `/opt` and `/root`. Changes outside the two mounts disappear when the container is removed. Docker and filesystem permissions govern shell and direct file writes. The TUI writes session records, but tools can change those files and make a session impossible to resume. Direct file tools still require regular text targets and reject symlink paths.
 
@@ -203,7 +206,7 @@ Write and edit show a compact diff. The heading shows the action, path and added
 
 Shell and ! commands show the command, combined output and exit status. They skip workspace scans and diffs. With `pipefail`, a pipeline returns its rightmost nonzero status, including when `head` closes the pipe early. Later commands can still mask earlier failures. The row below the title keeps the command preview and timer visible as output scrolls. `Shell  0:12 / 4:40` means 12 seconds elapsed with a 280-second timeout. With no timeout only elapsed time appears.
 
-KeebCode sets `NO_COLOR=1` and `TERM=dumb` in child shells. It strips any remaining ANSI CSI formatting from stdout and stderr before displaying, recording or sizing a result for the model. Shell result offsets count the cleaned bytes. The 4 MiB process limit still counts raw bytes. The TUI keeps its own colours.
+KeebCode sets `NO_COLOR=1` and `TERM=dumb` in child shells. It strips any remaining ANSI CSI formatting from stdout and stderr before displaying, recording or sizing a result for the model. Native PowerShell information, warning and error records appear as text; XML printed by a command stays intact. Shell result offsets count the cleaned bytes. The 4 MiB process limit still counts raw bytes. The TUI keeps its own colours.
 
 Use Bash `&` for background work. For example, run `!cmake --build build > /tmp/build.log 2>&1 & echo $!` and later `!tail /tmp/build.log`. Each call starts a fresh Bash, so shell variables, working directory changes and the Bash job table do not carry over. Use the PID to check a process across calls.
 
@@ -241,7 +244,7 @@ The trigger uses the model window. On Glimmer it starts at 332,698 tokens. The r
 
 Set `automatic = false` for manual compaction only. Set `preview_autocompact = true` to review an automatic summary before it applies. Manual compaction always requires review. With history enabled, requests, summaries, usage and decisions are logged either way.
 
-Automatic compaction checks the 95% threshold after a reply and after each completed tool batch. If a long tool task reaches it, KeebCode checkpoints completed call/result exchanges, summarizes the older portion and continues from a retained tool result after applying the summary. It adds no user message and never reruns completed tools. Running tools finish before the checkpoint. A preflight overflow or a length stop that exhausts the window can also trigger compaction. If there is no retained tool result, the task pauses for your next instruction. A held draft stays local until you send it. Partial answers and incomplete thinking are not replayed.
+Automatic compaction checks the 95% threshold after a reply and after each completed tool batch. If a long tool task reaches it, KeebCode checkpoints completed call/result exchanges, summarizes the older portion and continues from the latest complete tool batch after applying the summary. All calls and results in that batch stay together, even when the batch exceeds the preferred recent-history share, provided it fits with reply space. It adds no user message and never reruns completed tools. Running tools finish before the checkpoint. A preflight overflow or a length stop that exhausts the window can also trigger compaction. If no completed batch can be retained, tool work pauses before automatic summarization. A held draft stays local until you send it. Partial answers remain display-only; exposed reasoning is replayed in its original field.
 
 Summary requests omit tools, recent turns and the output cap. Completed older reasoning is attached to its original assistant message as `reasoning_content`; it is never presented as user text. Qwen uses thinking off. Glimmer uses its selected effort. The server's window still applies. KeebCode checks for a nonempty summary, a smaller estimated context and space for any held draft and normal reply allowance. Failure or cancellation leaves the original context intact.
 

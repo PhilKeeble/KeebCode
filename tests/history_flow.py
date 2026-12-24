@@ -181,6 +181,7 @@ def exercise_history(server, terminal):
             assert sent["chat_template_kwargs"]["reasoning_effort"] == "off"
             assert [t["function"]["name"] for t in sent["tools"]] == ["read"]
             assert sent["messages"] == server.requests[-2]["messages"] + [
+                {"role": "assistant", "content": "", "reasoning_content": "checking"},
                 {"role": "user", "content": "continue here"}]
             assert b"hand off" in server.wire[-1] and b"retain me" in server.wire[-1]
             assert b"unfinished text" not in server.wire[-1] and b"evaluate this" not in server.wire[-1]
@@ -200,7 +201,7 @@ def exercise_history(server, terminal):
         assert [e["type"] for e in log].count("session_resume") == 1
         assert log[-1]["completed"] == 4 and len(list(history.glob("*.jsonl"))) == 2
 
-        # An abrupt stop retains the submitted prompt, never the reasoning stream.
+        # An abrupt stop retains the submitted prompt and exposed reasoning.
         with terminal(home, 120) as (master, child, wait_for, _):
             server.hold_thinking = True
             server.release.clear()
@@ -224,7 +225,9 @@ def exercise_history(server, terminal):
             submit("fresh")
             wait_for(b"Context 71/32768")
             assert server.requests[-1]["messages"] == [
-                {"role": "user", "content": "power loss"}, {"role": "user", "content": "fresh"}]
+                {"role": "user", "content": "power loss"},
+                {"role": "assistant", "content": "", "reasoning_content": "checking"},
+                {"role": "user", "content": "fresh"}]
             quit_session()
         # A second TUI may inspect the live log but cannot append while another owns it.
         with terminal(home, 120) as (master, child, wait_for, _):

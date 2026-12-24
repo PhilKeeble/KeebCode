@@ -39,7 +39,7 @@ private:
     std::optional<int> grab_;
     int drag_row_ = 0;
     bool showing_history_ = false, selecting_draft_ = false;
-    int visible_ = 0, draft_top_ = 0, draft_first_ = 0, width_ = 0;
+    int visible_ = 0, draft_top_ = 0, draft_first_ = 0, draft_height_ = 3, width_ = 0;
     Transcript history_;
     std::optional<std::size_t> inspected_;
     Rows panel_, draft_;

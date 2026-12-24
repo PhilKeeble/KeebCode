@@ -7,9 +7,9 @@ show_timing = true
 enabled = true
 flush_interval_ms = 1000
 
-# Workspace tools. Plan keeps only read, search, find and list.
+# Workspace tools. Plan keeps read, search, find, list and ask_user.
 [tools]
-enabled = ["read", "write", "edit", "search", "find", "shell", "list"]
+enabled = ["read", "write", "edit", "search", "find", "shell", "list", "ask_user"]
 max_result_bytes = 131072
 search_context = 3
 

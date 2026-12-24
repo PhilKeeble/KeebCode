@@ -31,7 +31,7 @@ add_library(keeb_core STATIC
   ${HOST_CORE}
   src/history/Journal.cpp src/history/Project.cpp src/history/Replay.cpp
   src/data/Json.cpp src/data/Utf8.cpp src/config/Toml.cpp src/config/Settings.cpp
-  src/core/Session.cpp src/core/Tokens.cpp src/core/Compaction.cpp src/net/Sse.cpp
+  src/core/Session.cpp src/core/Tokens.cpp src/core/Compaction.cpp src/core/LoopDetector.cpp src/net/Sse.cpp
   src/providers/Chat.cpp
   src/mcp/Client.cpp
   src/tools/Registry.cpp src/tools/Files.cpp src/tools/Browse.cpp src/tools/Diff.cpp
@@ -50,7 +50,7 @@ file(READ src/remote/index.html REMOTE_HTML)
 file(READ src/remote/client.js REMOTE_SCRIPT)
 configure_file(src/remote/Page.hpp.in remote/Page.hpp @ONLY)
 
-add_executable(keebcode src/main.cpp src/app/Controller.cpp src/app/Compaction.cpp src/app/Execution.cpp
+add_executable(keebcode src/main.cpp src/app/Controller.cpp src/app/Compaction.cpp src/app/Execution.cpp src/app/Loop.cpp
   src/app/Generation.cpp src/app/Probe.cpp src/app/Status.cpp src/app/History.cpp src/app/Jobs.cpp src/app/Skills.cpp src/app/Mcp.cpp
   ${HOST_UI} src/remote/Protocol.cpp src/remote/Remote.cpp src/remote/Snapshot.cpp
   src/ui/Terminal.cpp src/ui/View.cpp src/ui/Suggestions.cpp)

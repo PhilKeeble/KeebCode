@@ -31,7 +31,8 @@ Controller::Controller(std::filesystem::path directory, Settings settings)
 }
 
 Controller::~Controller() {
-    cancel();
+    shutting_down_ = true;
+    if (busy_) cancel();
     if (worker_.joinable()) {
         worker_.join();
     }
@@ -91,6 +92,14 @@ bool Controller::drain() {
             tokens_.append(u.kind, u.text);
             if (review_ && u.kind == Kind::Answer) review_->answer += u.text;
             if (!review_ || reviewing()) session_.append(u.kind, u.text);
+            if (!review_ && u.kind == Kind::Thinking) {
+                const auto level = loop_detector_.reasoning(u.text);
+                if (level != LoopLevel::None) mark_loop("reasoning repeated");
+                if (level == LoopLevel::Persistent && !loop_interruption_) {
+                    loop_interruption_ = true;
+                    worker_.request_stop();
+                }
+            }
             continue;
         }
         previews_.clear();
@@ -106,7 +115,13 @@ bool Controller::drain() {
 }
 
 void Controller::cancel() {
-    steering_tokens_ = 0;
+    loop_interruption_ = false;
+    if (question_) {
+        question_.reset();
+        execution_.reset();
+        abort_turn("Cancelled.");
+        return;
+    }
     if (execution_ && execution_->queued) {
         finish_tool({Kind::Failure, "Cancelled", true}, true);
         return;
@@ -114,8 +129,13 @@ void Controller::cancel() {
     if (busy_) worker_.request_stop();
 }
 
+void Controller::stop_for_exit() {
+    shutting_down_ = true;
+    if (busy_) cancel();
+}
+
 void Controller::cycle() {
-    if (busy_ || review_) return;
+    if (busy_ || review_ || question_) return;
     auto& p = settings_.profiles.at(settings_.selected);
     if (p.levels.empty()) {
         notice("Thinking levels are not configured for this profile.");
@@ -129,7 +149,7 @@ void Controller::cycle() {
 }
 
 void Controller::cycle_mode() {
-    if (busy_ || review_) {
+    if (busy_ || review_ || question_) {
         notice("Finish or cancel the current operation before switching modes.");
         return;
     }
@@ -186,6 +206,10 @@ void Controller::command(const std::string& line) {
         tokens_.recount(session_.history());
         summary_attempted_ = false;
         resume_after_compaction_ = false;
+        queued_messages_.clear();
+        queued_bytes_ = 0;
+        loop_detector_.reset();
+        loop_detected_ = loop_interruption_ = tool_loop_persistent_ = loop_recovery_used_ = false;
         request_.clear();
     } else if (line == "/reload") {
         auto updated = load_settings(directory_ / "config");
@@ -230,6 +254,7 @@ void Controller::command(const std::string& line) {
 
 bool Controller::send(const std::string& line) {
     if (review_) return false;
+    if (question_) return answer_question(line);
     if (line == "/inspect") { inspect(); return true; }
     const auto first = line.find_first_not_of(" \t\n\r");
     if (line == "/mark" || line.starts_with("/mark ")) {
@@ -246,11 +271,19 @@ bool Controller::send(const std::string& line) {
         if (busy_) {
             if (line[first] == '/' || line[first] == '!' || (execution_ && !execution_->limit))
                 return false;
-            return steer(line);
+            return queue_message(line);
         }
         if (line.starts_with('/')) command(line);
         else if (line[first] == '!') local_command(line.substr(first + 1));
-        else return start(line);
+        else {
+            if (!queued_messages_.empty()) {
+                if (!queue_message(line)) return false;
+                deliver_queued();
+                return true;
+            }
+            loop_recovery_used_ = false;
+            return start(line);
+        }
         return true;
     } catch (const std::exception& e) {
         notice(e.what(), Kind::Error);

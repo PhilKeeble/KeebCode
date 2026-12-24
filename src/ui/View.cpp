@@ -31,14 +31,14 @@ public:
         return std::max(0, width_ - 2 * (edge + 1));
     }
 
-    std::string render(const char* accent, Text middle = {}) const {
+    std::string render(const char* accent, Text middle = {}, const char* middle_color = muted) const {
         const int length = static_cast<int>(middle.size());
         int used = left_.columns;
         std::string line = std::string(accent) + "  " + left_.rows.front().text;
         if (length && length <= middle_width()) {
             const int start = (width_ - length) / 2;
             line.append(start - used, ' ');
-            line += muted;
+            line += middle_color;
             line += middle;
             used = start + length;
         }
@@ -54,9 +54,11 @@ private:
 std::string header(const Controller& app, int columns, bool remote) {
     const auto& profile = app.settings().current();
     Bar bar(columns, remote ? "KeebCode  REMOTE" : "KeebCode", profile.name.empty() ? profile.model : profile.name);
+    if (app.loop_detected()) return bar.render(lavender, "Loop Detected", red);
+    if (app.waiting_question()) return bar.render(lavender, "Awaiting your answer   Esc cancels");
     if (!app.busy()) return bar.render(lavender);
     const Text progress = app.compacting() ? "Compacting   Esc cancels" :
-                          app.steering() ? (app.executing() ? "Steering after batch" : "Steering") :
+                          app.queued_count() ? "Message queued" :
                           app.executing() ? "Running   Esc cancels" :
                           app.preparing_tool() ? "Preparing tool   Esc cancels" : "Streaming   Esc cancels";
     return bar.render(lavender, bar.middle_width() >= static_cast<int>(progress.size()) ? progress :
@@ -66,7 +68,7 @@ std::string header(const Controller& app, int columns, bool remote) {
 void footer(Lines& frame, const Controller& app, int columns, const std::string& rule, Text spinner) {
     const auto& effort = app.settings().current().thinking;
     std::string level = effort.empty() ? "auto" : effort;
-    std::string mode = app.reviewing() ? "Compaction" : app.mode_name();
+    std::string mode = app.reviewing() ? "Compaction" : app.waiting_question() ? "Question" : app.mode_name();
     if (!spinner.empty()) mode = std::string(spinner) + " " +
         (app.compacting() ? "Compacting" : columns < 24 ? app.mode_name() : app.activity_name());
     if (app.zword_active()) mode += " + Zword";
@@ -107,7 +109,7 @@ void View::select(Mouse mouse) {
             // Grabbing the handle must not round the current position to
             // the nearest track cell until the pointer actually moves.
             drag_row_ = thumb ? track_row : -1;
-        } else selecting_draft_ = !draft_.empty() && mouse.row >= draft_top_ && mouse.row < draft_top_ + 3;
+        } else selecting_draft_ = !draft_.empty() && mouse.row >= draft_top_ && mouse.row < draft_top_ + draft_height_;
     }
     if (grab_) {
         if (drag_row_ != track_row) {
@@ -120,7 +122,7 @@ void View::select(Mouse mouse) {
     }
     const auto& rows = selecting_draft_ ? draft_ : output();
     const int offset = selecting_draft_ ? draft_top_ : 2;
-    const int height = selecting_draft_ ? 3 : visible_;
+    const int height = selecting_draft_ ? draft_height_ : visible_;
     const int top = selecting_draft_ ? draft_first_ : (top_ < 0 ? last_page_ : top_);
     if (rows.empty()) return;
     const int relative = mouse.row - offset;
@@ -191,9 +193,19 @@ void View::draw(const Controller& app, const Editor& editor, const Suggestions& 
     const auto& browser = app.browser();
     const bool listing = browser && !browser->view;
     const bool inspecting = browser ? !browser->body.empty() : app.inspecting();
+    const auto& question = app.waiting_question();
     const int menu = (browser || inspecting || review) ? 0 :
-        std::min(static_cast<int>(suggestions.items().size()), size.height - 9);
-    const int visible = size.height - 8 - menu;
+        question ? 0 : std::min(static_cast<int>(suggestions.items().size()), size.height - 9);
+    auto draft_layout = wrap(editor.draft, width, editor.cursor);
+    Rows question_rows;
+    int question_height = 0;
+    if (question && !browser && !review) {
+        question_rows = wrap(*question, width).rows;
+        question_height = std::min(static_cast<int>(question_rows.size()), std::max(1, size.height - 10));
+    }
+    draft_height_ = question ? std::min(std::max(3, static_cast<int>(draft_layout.rows.size())),
+                                     size.height - 7 - question_height) : 3;
+    const int visible = size.height - 5 - menu - question_height - draft_height_;
     auto safe = [&](Text s) { return wrap(s, width, Text::npos, true).rows.front().text; };
     visible_ = visible;
     if (!inspecting) {
@@ -307,14 +319,19 @@ void View::draw(const Controller& app, const Editor& editor, const Suggestions& 
         frame.push_back(rule);
         hint(listing ? "Project history" : browser->view->position.path.filename().string(), lavender);
     } else {
-        auto draft = wrap(editor.draft, width, editor.cursor);
-        draft_top_ = size.height - 5;
-        // Scroll the input only when the cursor leaves its three visible rows.
-        const int last = std::max(0, static_cast<int>(draft.rows.size()) - 3);
-        draft_first_ = std::clamp(draft_first_, std::max(0, draft.cursor.row - 2),
-                                  std::min(last, draft.cursor.row));
-        draft_ = std::move(draft.rows);
-        for (int i = draft_first_; i < draft_first_ + 3; ++i) {
+        if (question_height) {
+            for (int i = 0; i < question_height; ++i) {
+                const auto text = i == question_height - 1 && question_height < int(question_rows.size())
+                    ? safe("... see full question in the tool action above") : question_rows[i].text;
+                frame.push_back(std::string(rose) + (i == 0 ? "  ? " : "    ") + text);
+            }
+        }
+        draft_top_ = size.height - 2 - draft_height_;
+        const int last = std::max(0, static_cast<int>(draft_layout.rows.size()) - draft_height_);
+        draft_first_ = std::clamp(draft_first_, std::max(0, draft_layout.cursor.row - draft_height_ + 1),
+                                  std::min(last, draft_layout.cursor.row));
+        draft_ = std::move(draft_layout.rows);
+        for (int i = draft_first_; i < draft_first_ + draft_height_; ++i) {
             if (i >= static_cast<int>(draft_.size())) { frame.emplace_back(); continue; }
             draft_[i].style = ink;
             auto prompt = std::string(rose) + (i == 0 ? "  > " : "    ") + ink;
@@ -323,8 +340,8 @@ void View::draw(const Controller& app, const Editor& editor, const Suggestions& 
         }
         if (app.busy()) spinner_ = spinner_frame();
         footer(frame, app, size.width, rule, spinner_);
-        cursor_row = draft_top_ + draft.cursor.row - draft_first_;
-        cursor_column = 4 + draft.cursor.column;
+        cursor_row = draft_top_ + draft_layout.cursor.row - draft_first_;
+        cursor_column = 4 + draft_layout.cursor.column;
     }
 
     std::optional<Cell> cursor;

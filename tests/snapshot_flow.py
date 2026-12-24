@@ -39,8 +39,6 @@ def exercise_snapshots(server, terminal):
         with terminal(home, 150) as (master, child, wait_for, _):
             submit("original task")
             wait_for(b"  started\033[K")
-            submit("preserve this correction")
-            wait_for(b"Steering after batch")
             os.write(master, b"\033[27u")
             wait_for(b"Context retained.")
             submit("/pin stable")
@@ -63,7 +61,6 @@ def exercise_snapshots(server, terminal):
              "function": {"name": call["name"], "arguments": call["arguments"]}} for call in calls[:2]]})
         prefix.extend({"role": "tool", "tool_call_id": call["id"], "content": result["text"]}
                       for call, result in zip(calls, saved[1:]))
-        prefix.append(user("preserve this correction"))
         for i in range(2):
             with terminal(home, 150) as (master, child, wait_for, _):
                 resume()

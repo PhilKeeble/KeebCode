@@ -103,8 +103,12 @@ int ShellProcess::run(const std::string& command, std::optional<int> seconds, st
     startup.hStdOutput = sender.get();
     startup.hStdError = sender.get();
     PROCESS_INFORMATION child{};
-    auto line = win::wide("powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand " +
-                          encoded_command(command));
+    // -EncodedCommand serializes redirected host streams as CLIXML. Keep the
+    // script encoded, but decode it under -Command for console-style text.
+    auto line = win::wide("powershell.exe -NoLogo -NoProfile -NonInteractive -Command \"& "
+                          "([scriptblock]::Create([Text.Encoding]::Unicode.GetString("
+                          "[Convert]::FromBase64String('") +
+                win::wide(encoded_command(command)) + L"'))))\"";
     if (!CreateProcessW(nullptr, line.data(), nullptr, nullptr, TRUE,
                          CREATE_SUSPENDED | CREATE_NO_WINDOW, nullptr, nullptr, &startup, &child))
         win::failure("Start PowerShell");

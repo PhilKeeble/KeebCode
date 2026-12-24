@@ -7,60 +7,33 @@
 namespace keeb {
 using Clock = std::chrono::steady_clock;
 
-bool Controller::steer(const std::string& line) {
-    if (worker_.get_stop_token().stop_requested() && !steering()) return false;
-    const auto& p = settings_.current();
-    const auto cost = message_tokens(line);
-    // Interrupted output is display-only. For tools, reserve room for the
-    // current result and the minimum share of each remaining call.
-    auto prompt = tokens_.prompt_estimate();
-    if (execution_) {
-        const auto remaining = session_.pending().rounds.back().calls.size() - call_index_ - 1;
-        prompt = tokens_.current().context.tokens + (execution_->limit + 3) / 4 + 4 + 256 * remaining;
-    }
-    if (prompt + steering_tokens_ + cost + p.max_tokens >= p.context) {
-        notice("Steering message exceeds available context. Draft unchanged.", Kind::Error);
-        return false;
-    }
-    journal_.event("steer", {{"text", line}});
-    session_.steer(line);
-    steering_tokens_ += cost;
-    if (!execution_) worker_.request_stop();
-    return true;
-}
-
 void Controller::continue_turn(std::int64_t prompt) {
     const auto& p = settings_.current();
-    prompt += steering_tokens_;
     if (prompt + p.max_tokens > p.context) {
         if (checkpoint_for_compaction("Reserving room to continue tool work.")) return;
         return abort_turn("Insufficient room to continue. Compact before retrying.");
     }
-    if (steering()) session_.discard_partial_answer();
     const auto& pending = session_.pending();
     try { launch(p, session_.history(), pending.user, prompt, &pending); }
     catch (const std::exception& e) { return abort_turn(e.what()); }
-    steering_tokens_ = 0;
 }
 
 void Controller::finish_generation(Update u) {
     if (!review_) turn_meter_.measured(u.usage.prompt, tokens_.committed_context());
-    if (steering()) {
-        // The old worker has finished. Never execute a call buffered in its final event.
-        const auto prompt = u.usage.prompt >= 0 ? u.usage.prompt : tokens_.prompt_estimate();
-        tokens_.finish(u.usage);
-        journal_.finish_request(tokens_.current(), u.usage, "steered", u.first, u.answer, u.duration);
-        return continue_turn(prompt);
+    if (!review_) {
+        const auto level = loop_detector_.finish_reasoning();
+        if (level != LoopLevel::None) mark_loop("reasoning repeated across requests");
+        if (level == LoopLevel::Persistent && !u.calls.empty()) loop_interruption_ = true;
     }
     const bool cancelled = worker_.get_stop_token().stop_requested();
-    const bool success = u.kind != Kind::Error && !cancelled;
+    const bool success = u.kind != Kind::Error && !cancelled && !loop_interruption_;
     if (!success && u.kind != Kind::Error) {
         u.text = "Cancelled";
         u.kind = Kind::Error;
     }
     if (!u.text.empty()) notice(std::move(u.text), u.kind);
     auto record = [&] {
-        journal_.finish_request(tokens_.current(), u.usage, cancelled ? "cancelled" :
+        journal_.finish_request(tokens_.current(), u.usage, loop_interruption_ ? "loop_detected" : cancelled ? "cancelled" :
             u.length_limit ? "length" : !success ? "error" : u.calls.empty() ? "stop" : "tool_calls",
             u.first, u.answer, u.duration);
     };
@@ -89,6 +62,7 @@ void Controller::finish_generation(Update u) {
         schemas_counted_ = true;
         summary_attempted_ = false;
         check_budget();
+        deliver_queued();
     } else {
         const auto& profile = settings_.current();
         const auto prompt = std::max<std::int64_t>(tokens_.prompt_estimate(), u.usage.prompt);
@@ -96,7 +70,7 @@ void Controller::finish_generation(Update u) {
             (compaction_due(prompt, settings_.compaction, profile) ||
              (u.length_limit && u.usage.prompt >= 0 && u.usage.completion >= 0 &&
               std::int64_t{u.usage.prompt} + u.usage.completion >= profile.context));
-        abort_turn("Generation interrupted.");
+        abort_turn(loop_interruption_ ? "Reasoning loop interrupted." : "Generation interrupted.");
         if (exhausted && auto_compact("Generation reached the context threshold."))
             resume_after_compaction_ = true;
     }
@@ -150,12 +124,13 @@ void Controller::launch(Profile p, History history, const std::string& user,
     }
     if (!review_) turn_meter_.request(session_.pending());
     request_ = request_body(options, history, user, pending);
+    if (!review_) loop_detector_.begin_generation();
     ++request_number_;
     if (!review_ && !pending) {
         begin_history();
         journal_.user(user, tokens_.current());
     }
-    const char* purpose = review_ ? "summary" : steering() ? "steer" : pending ? "continuation" : "chat";
+    const char* purpose = review_ ? "summary" : pending ? "continuation" : "chat";
     journal_.request(options, p.endpoint, purpose, user,
                      review_ ? int(review_->plan.prefix) : 0,
                      review_ ? int(review_->plan.keep_rounds) : 0, tokens_.current());

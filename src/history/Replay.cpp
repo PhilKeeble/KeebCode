@@ -50,6 +50,8 @@ struct Reader {
     int options_id = 0;
     bool summarizing = false;
     bool reply_complete = false;
+    std::optional<std::string> pending_question;
+    std::optional<Count> pending_context;
     TurnMeter meter;
 
     // Older sessions may have sent more requests after dropping a cancelled
@@ -70,6 +72,18 @@ struct Reader {
 
     void snapshot() {
         auto& session = result.session;
+        if (pending_question && session.pending_active()) {
+            for (auto it = deferred.rbegin(); it != deferred.rend(); ++it)
+                session.restore_turn(it->index, std::move(it->turn));
+            deferred.clear();
+            result.question = pending_question;
+            if (pending_context) {
+                auto restored = result.tokens.current();
+                restored.context = *pending_context;
+                result.tokens.restore(restored);
+            }
+            return;
+        }
         if (deferred.empty() && !session.pending_active()) return;
         session.finish(reply_complete, reply_complete ? 0 : meter.interrupted_size(session.pending()));
         for (auto it = deferred.rbegin(); it != deferred.rend(); ++it)
@@ -115,6 +129,8 @@ struct Reader {
             session.activate({e.at("name").string(), text()});
             result.tokens.recount(session.history());
         } else if (type == "user") {
+            result.queued.clear();
+            pending_question.reset();
             reply_complete = false;
             meter = {};
             session.begin(text());
@@ -123,6 +139,13 @@ struct Reader {
             meter = {};
             session.begin_continuation();
         } else if (type == "steer") session.steer(text());
+        else if (type == "queued") {
+            result.queued.push_back(text());
+            session.show_queued(text());
+        } else if (type == "loop_detected") {
+            result.loop_detected = true;
+            session.notice(text(), Kind::Error);
+        } else if (type == "loop_omitted") session.omit_looped_generation();
         else if (type == "info") session.notice(text());
         else if (type == "error") session.notice(text(), Kind::Error);
         else if (type == "failure") session.notice(text(), Kind::Failure);
@@ -157,6 +180,7 @@ struct Reader {
         } else if (type == "request_end" || type == "session_end") {
             auto usage = totals(e.at("totals"));
             if (type == "request_end") {
+                if (e.at("outcome").string() == "tool_calls") pending_context = usage.context;
                 if (result.details.empty()) throw std::runtime_error("Missing request");
                 result.details.back() += "  " + e.at("finish_reason").string() + "  " +
                     (e.at("sent_estimated").boolean() ? "~" : "") + std::to_string(count(e.at("sent"))) +
@@ -170,6 +194,8 @@ struct Reader {
             }
             result.tokens.restore(usage);
         } else if (type == "turn_end") {
+            pending_question.reset();
+            result.question.reset();
             bool committed = e.at("committed").boolean();
             const bool retained = e.contains("retained") && e.at("retained").boolean();
             if (committed || retained) session.finish(committed, count(e.at("measured_tokens")));
@@ -189,8 +215,17 @@ struct Reader {
             auto index = count(e.at("index"));
             if (session.pending().rounds.empty()) throw std::runtime_error("Missing tool batch");
             const auto& call = session.pending().rounds.back().calls.at(index);
-            if (type == "tool_call") session.show_call(call);
+            if (type == "tool_call") {
+                session.show_call(call);
+                if (call.name == "ask_user" && session.pending().rounds.back().calls.size() == 1)
+                    pending_question = Json::parse(call.arguments).at("question").string();
+            }
             else {
+                if (call.name == "ask_user") {
+                    pending_question.reset();
+                    pending_context.reset();
+                    result.question.reset();
+                }
                 session.show_result(call.name, e.at("success").boolean() ? Kind::Success : Kind::Failure, text());
                 session.result(index, text());
             }

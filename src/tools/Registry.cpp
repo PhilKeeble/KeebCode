@@ -11,6 +11,7 @@ constexpr Parameter search_args[]{{"query"}, {"path", true}, {"offset", true, tr
 constexpr Parameter find_args[]{{"pattern"}, {"path", true}, {"offset", true, true}};
 constexpr Parameter list_args[]{{"path", true}, {"offset", true, true}};
 constexpr Parameter shell_args[]{{"command"}, {"timeout_seconds", true, true}};
+constexpr Parameter ask_args[]{{"question"}};
 #ifdef _WIN32
 constexpr char shell_description[] = "Run noninteractive PowerShell. No timeout unless timeout_seconds is set. Use write or edit for file changes.";
 #else
@@ -23,7 +24,8 @@ constexpr ToolSpec specs[]{
     {"search", "Find literal text with line numbers and surrounding lines. Return absolute file paths. Optional file or directory.", search_args, true},
     {"find", "Find files by basename glob (* and ?) under an optional directory. Return absolute file paths.", find_args, true},
     {"list", "List immediate workspace entries as absolute paths. Directories end in /. Default path is the workspace root.", list_args, true},
-    {"shell", shell_description, shell_args}
+    {"shell", shell_description, shell_args},
+    {"ask_user", "Ask the user one clarifying question and pause until they answer. Use when an answer is needed to continue.", ask_args, true}
 };
 }
 

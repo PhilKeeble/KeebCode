@@ -12,10 +12,13 @@ void Controller::local_command(const std::string& line) {
 }
 
 void Controller::abort_turn(const std::string& reason) {
-    steering_tokens_ = 0;
     tokens_.abort_tools();
     execution_.reset();
     busy_ = false;
+    if (loop_interruption_) {
+        session_.omit_looped_generation();
+        journal_.event("loop_omitted");
+    }
     const auto retained = turn_meter_.interrupted_size(session_.pending());
     session_.finish(false, retained);
     schemas_counted_ = false;
@@ -23,6 +26,11 @@ void Controller::abort_turn(const std::string& reason) {
     tokens_.recount(session_.history());
     journal_.end_turn(false, retained, tokens_.current());
     notice(reason + " Context retained. File changes remain.", Kind::Failure);
+    tool_loop_persistent_ = false;
+    if (loop_interruption_) {
+        loop_interruption_ = false;
+        recover_loop();
+    } else deliver_queued();
 }
 
 void Controller::begin_tools(std::vector<Call> calls) {
@@ -30,6 +38,8 @@ void Controller::begin_tools(std::vector<Call> calls) {
     if (options.enabled.empty() && turn_mcp_definitions_.empty())
         return abort_turn("Tools disabled. Nothing executed.");
 
+    invalid_question_batch_ = calls.size() != 1 && std::ranges::any_of(calls,
+        [](const Call& call) { return call.name == "ask_user"; });
     Json::Array batch;
     for (const auto& call : calls)
         batch.emplace_back(Json::Object{{"id", call.id}, {"name", call.name}, {"arguments", call.arguments}});
@@ -45,11 +55,15 @@ void Controller::next_tool() {
     const auto& p = settings_.current();
     const auto prompt = tokens_.current().context.tokens;
     if (call_index_ == calls.size()) {
+        if (tool_loop_persistent_) {
+            loop_interruption_ = true;
+            return abort_turn("Repeated tool work interrupted.");
+        }
         if (compaction_due(prompt, settings_.compaction, p) &&
             checkpoint_for_compaction("Context threshold reached during tool work.")) return;
         return continue_turn(prompt);
     }
-    const auto room = p.context - p.max_tokens - prompt - steering_tokens_;
+    const auto room = p.context - p.max_tokens - prompt;
     if (room <= 0) return recover_exhausted_turn("No context left for tool results.");
 
     // Split remaining space across this batch, leaving room for protocol framing.
@@ -62,7 +76,50 @@ void Controller::next_tool() {
     auto display = session_.show_call(call);
     tool_started_ = Steady::now();
     execution_ = Execution{call, static_cast<std::size_t>(limit), std::move(display)};
+    if (invalid_question_batch_)
+        return finish_tool({Kind::Failure, "ERROR ask_user must be the only call in its batch.", true}, false);
+    if (call.name == "ask_user") {
+        execution_->queued = false;
+        try {
+            const auto args = arguments(turn_tools_, call.name, call.arguments);
+            const auto& question = args.at("question").string();
+            if (question.find_first_not_of(" \t\r\n") == std::string::npos || question.size() > 1024)
+                throw std::runtime_error("question must contain text and fit within 1024 bytes.");
+            validate_utf8(question);
+            question_ = question;
+        } catch (const std::exception& e) {
+            return finish_tool({Kind::Failure, std::string("ERROR ask_user ") + e.what(), true}, false);
+        }
+        busy_ = false;
+        return;
+    }
     busy_ = true;
+}
+
+bool Controller::answer_question(const std::string& answer) {
+    if (!question_) return false;
+    if (connecting_zword_) {
+        notice("Wait for Zword to reconnect before answering.", Kind::Error);
+        return false;
+    }
+    if (answer.find_first_not_of(" \t\r\n") == std::string::npos) {
+        notice("Enter a response, or press Esc to cancel this turn.", Kind::Error);
+        return false;
+    }
+    try { validate_utf8(answer); }
+    catch (const std::exception& e) { notice(e.what(), Kind::Error); return false; }
+    const auto result = Json{{"status", "answered"}, {"answer", answer}}.dump();
+    if (result.size() > static_cast<std::size_t>(turn_tools_.max_result_bytes) ||
+        tokens_.current().context.tokens + message_tokens(result) + settings_.current().max_tokens >
+            settings_.current().context) {
+        notice("Response exceeds available tool space. Shorten it and retry.", Kind::Error);
+        return false;
+    }
+    turn_tools_ = tools_for_mode(settings_.tools, mode_, bool(zword_));
+    turn_mcp_definitions_ = zword_ && mode_ == Mode::Execute ? zword_->definitions() : Json::Array{};
+    question_.reset();
+    finish_tool({Kind::Success, result, true}, false);
+    return true;
 }
 
 // The terminal paints the action before the worker is started.
@@ -94,6 +151,7 @@ void Controller::run_queued() {
 void Controller::finish_tool(Update update, bool cancelled) {
     const bool local = execution_->limit == 0;
     const auto label = local ? "LOCAL" : execution_->call.name;
+    const auto arguments = local ? std::string{} : execution_->call.arguments;
     if (!cancelled && execution_->process.background_pid()) {
         jobs_.push_back({std::move(execution_->process),
                          local ? std::filesystem::path{} : journal_.path(), tool_started_});
@@ -101,6 +159,7 @@ void Controller::finish_tool(Update update, bool cancelled) {
     }
     execution_.reset();
     busy_ = false;
+    question_.reset();
     session_.show_result(label, update.kind, update.text);
     if (local) return;
     const bool success = update.kind == Kind::Success;
@@ -110,6 +169,10 @@ void Controller::finish_tool(Update update, bool cancelled) {
     tokens_.tool_result(update.text);
     session_.result(call_index_++, std::move(update.text));
     if (cancelled) return abort_turn("Cancelled.");
+    const auto level = loop_detector_.tool(label, arguments,
+        session_.pending().rounds.back().calls[call_index_ - 1].result, success);
+    if (level != LoopLevel::None) mark_loop("tool work repeated");
+    if (level == LoopLevel::Persistent) tool_loop_persistent_ = true;
     next_tool();
 }
 }

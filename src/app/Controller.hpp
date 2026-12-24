@@ -3,6 +3,7 @@
 #include "providers/Chat.hpp"
 #include "history/Replay.hpp"
 #include "core/Compaction.hpp"
+#include "core/LoopDetector.hpp"
 #include "tools/Tools.hpp"
 #include "tools/Registry.hpp"
 #include "host/Process.hpp"
@@ -27,7 +28,7 @@ public:
     enum class Browse { Back, Open, Move, Inspect, Resume };
     void browse(Browse action, int step = 0);
     bool send(const std::string& line);
-    bool can_switch_model() const { return !busy_ && !review_; }
+    bool can_switch_model() const { return !busy_ && !review_ && !question_; }
     void select_model(const std::string& id);
     std::vector<std::string> skill_names() const;
     void toggle_skill(const std::string& name);
@@ -41,15 +42,18 @@ public:
     bool drain();
     void run_queued();
     void cancel();
+    void stop_for_exit();
     void local_status(std::string text) { session_.notice(std::move(text)); }
     void input_error(const std::string& message) { notice(message, Kind::Error); }
     void inspect() { inspecting_ = !inspecting_; }
     bool inspecting() const { return inspecting_; }
     bool busy() const { return busy_; }
+    const std::optional<std::string>& waiting_question() const { return question_; }
     bool zword_active() const { return bool(zword_); }
     bool executing() const { return execution_.has_value(); }
     std::string shell_status(int width) const;
-    bool steering() const { return steering_tokens_ != 0; }
+    std::size_t queued_count() const { return queued_messages_.size(); }
+    bool loop_detected() const { return loop_detected_; }
     bool preparing_tool() const { return tokens_.preparing_tool(); }
     const auto& previews() const { return previews_; }
     bool reviewing() const { return review_ && review_->interactive; }
@@ -89,7 +93,10 @@ private:
     void command(const std::string& line);
     void toggle_zword();
     bool start(const std::string& line);
-    bool steer(const std::string& line);
+    bool queue_message(const std::string& line);
+    void deliver_queued();
+    void mark_loop(std::string_view reason);
+    void recover_loop();
     void continue_turn(std::int64_t prompt);
     void finish_generation(Update update);
     void launch(Profile profile, History history, const std::string& user,
@@ -98,6 +105,7 @@ private:
     void local_command(const std::string& line);
     void next_tool();
     void finish_tool(Update update, bool cancelled);
+    bool answer_question(const std::string& answer);
     void abort_turn(const std::string& reason);
     bool checkpoint_for_compaction(const std::string& reason);
     void recover_exhausted_turn(const std::string& reason);
@@ -134,6 +142,8 @@ private:
     void stop_jobs();
     int displayed_seconds_ = -1;
     std::optional<Execution> execution_;
+    std::optional<std::string> question_;
+    bool invalid_question_batch_ = false;
     std::vector<ToolPreview> previews_;
     std::size_t call_index_ = 0, request_number_ = 0;
     bool schemas_counted_ = false;
@@ -152,10 +162,14 @@ private:
     std::vector<Skill> staged_;
     std::string request_;
     TurnMeter turn_meter_;
-    std::int64_t steering_tokens_ = 0;
+    std::vector<std::string> queued_messages_;
+    std::size_t queued_bytes_ = 0;
+    LoopDetector loop_detector_;
+    bool loop_detected_ = false, loop_interruption_ = false;
+    bool tool_loop_persistent_ = false, loop_recovery_used_ = false;
     bool summary_attempted_ = false;
     bool resume_after_compaction_ = false;
-    bool busy_ = false, inspecting_ = false;
+    bool busy_ = false, inspecting_ = false, shutting_down_ = false;
     Tokens tokens_;
     std::mutex mutex_;
     std::vector<Update> updates_;

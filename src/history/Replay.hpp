@@ -1,5 +1,6 @@
 #pragma once
 #include "history/Journal.hpp"
+#include <optional>
 #include <string_view>
 
 namespace keeb {
@@ -10,6 +11,9 @@ struct Replay {
     Tokens tokens;
     std::string request;
     std::vector<std::string> details;
+    std::optional<std::string> question;
+    std::vector<std::string> queued;
+    bool loop_detected = false;
     bool counted = false, summary_attempted = false;
 };
 
