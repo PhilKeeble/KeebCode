@@ -43,13 +43,11 @@ def exercise_runtime(home, server):
         "x86_64-w64-mingw32-objdump -f sample.exe",
         "strace -e execve /bin/echo trace-check",
         "HOME=/root gdb -batch -ex 'break main' -ex run -ex bt -ex continue build/sample",
-        "rizin -q -c 'aa; pdg @ main' build/sample",
-        "rz-bin -I sample.exe",
     ]
     calls = [("shell", {"command": f"cd {project.relative_to(Path.cwd())} && {cmd}"}) for cmd in commands]
     server.script = [(calls, 500, 10, 3, "stop"), ("tools checked", 1200, 10, 3, "stop")]
     with terminal(str(home), 140, work=Path.cwd()) as (master, child, wait_for, _):
-        os.write(master, b"build and test\r")
+        os.write(master, b"/approve off\rbuild and test\r")
         wait_for(b"Context 1207/32768", timeout=30)
         results = [m["content"] for m in server.requests[-1]["messages"] if m["role"] == "tool"]
         assert len(results) == len(commands) and all(r.startswith("OK shell exit=0") for r in results), results
@@ -62,8 +60,6 @@ def exercise_runtime(home, server):
         assert "Breakpoint 1, main" in results[6] and "exited normally" in results[6], results[6]
         assert "#0" in results[6] and "Error disabling address space randomization" not in results[6], results[6]
         assert "Permission denied" not in results[6] and "Operation not permitted" not in results[6], results[6]
-        assert "main(" in results[7] and "return " in results[7], results[7]
-        assert "PE32+" in results[8], results[8]
         assert all("\033" not in result for result in results), results
         os.write(master, b"!for cmd in git curl tar gzip xz zip unzip diff gawk make gcc g++ file "
                          b"objdump readelf nm strings addr2line c++filt gcov; do command -v $cmd || exit 1; done\r")

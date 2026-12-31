@@ -24,6 +24,9 @@ pre{margin:0;font:14px/1.55 ui-monospace,Consolas,monospace;white-space:pre-wrap
 .Thinking pre{color:#c4aacd;font-style:italic}.Info pre,.Info{color:var(--soft);font-size:12px}
 .Tool,.Output,.Success,.Failure,.Diff,#preview{padding:10px;background:#21172c;margin-bottom:2px}
 .Tool pre,.Output pre,.Success pre,.Failure pre,.Diff pre,#preview{font-size:12px}
+.Tool.pending{outline:2px solid var(--pink);margin:3px 0}
+.Tool.pending pre{white-space:break-spaces}
+#reason{width:100%;margin-bottom:8px}
 .error,.Failure,.Error,.minus{color:#ffa8a9}.Failure,.minus{background:#35131d}
 .plus,.Success{background:#0c291e;color:#9eeaba}.Success,.Failure{margin-bottom:16px}
 #preview{font-family:monospace;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -56,6 +59,7 @@ footer{position:relative}[hidden]{display:none!important}
 <footer>
  <button id="latest" hidden>↓ Latest</button>
  <div id="error" role="alert" class="error"></div>
+ <textarea id="reason" hidden rows="2" placeholder="Optional reason for denying" aria-label="Optional denial reason"></textarea>
  <div id="controls" class="row"></div>
  <div id="staged"></div><div id="hints" class="row"></div>
  <div id="compose" class="row"><textarea id="draft" rows="1" placeholder="Message or command" aria-label="Message or command"></textarea><button id="send" disabled>Send</button></div>

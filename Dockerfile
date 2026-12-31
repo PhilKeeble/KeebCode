@@ -5,35 +5,20 @@ ENV LANG=C.UTF-8
 RUN apt-get update && apt-get install -y --no-install-recommends \
     bash build-essential binutils ca-certificates cmake coreutils curl diffutils file \
     findutils gawk gdb git grep jq libcurl4-openssl-dev linux-libc-dev \
-    meson g++-mingw-w64-x86-64-posix ninja-build openssl pkg-config python3 python3-pytest \
-    python-is-python3 ripgrep sed strace tar unzip xz-utils zip zlib1g-dev \
+    g++-mingw-w64-x86-64-posix ninja-build openssl pkg-config python3 python3-pytest \
+    python-is-python3 ripgrep sed strace tar unzip xz-utils zip \
  && rm -rf /var/lib/apt/lists/*
 
-# Preserve the existing Rizin and rz-ghidra tools with verified source releases.
-FROM base AS analysis
-WORKDIR /opt/analysis
-RUN curl -fsSL --retry 3 -o rizin.tar.xz https://github.com/rizinorg/rizin/releases/download/v0.9.1/rizin-src-v0.9.1.tar.xz \
- && echo '7ac1cd7daca7afdda742e15478b1f747fc1f813e496fee71839d1e109e543dca  rizin.tar.xz' | sha256sum -c - \
- && mkdir rizin && tar -xf rizin.tar.xz -C rizin --strip-components=1 \
- && curl -fsSL --retry 3 -o ghidra.tar.gz https://github.com/rizinorg/rz-ghidra/releases/download/v0.9.0/rz-ghidra-src-v0.9.0.tar.gz \
- && echo '6e1027bb4901d866280881592b03f070f61aead77e9fd9a9661be3082fdf80f3  ghidra.tar.gz' | sha256sum -c - \
- && mkdir ghidra && tar -xf ghidra.tar.gz -C ghidra --strip-components=1
-RUN --network=none meson setup rizin-build rizin --prefix=/usr/local --libdir=lib --wrap-mode=nodownload \
-    --buildtype=minsize -Dstrip=true -Denable_tests=false -Denable_rz_test=false \
- && meson compile -C rizin-build -j 4 \
- && meson install -C rizin-build \
- && cmake -S ghidra -B ghidra-build -G Ninja -DCMAKE_BUILD_TYPE=MinSizeRel -DCMAKE_INSTALL_PREFIX=/usr/local \
- && cmake --build ghidra-build --parallel 4 \
- && cmake --install ghidra-build --strip
-
-FROM analysis AS build
+FROM base AS build
 WORKDIR /source
 COPY CMakeLists.txt ./
 COPY src/ src/
 COPY tests/ tests/
 COPY scripts/build-linux.sh scripts/build-linux.sh
+# Existing Windows checkouts can still have CRLF until Git rewrites the script.
 RUN --network=none --mount=type=cache,id=keebcode-ubuntu-build,target=/build,sharing=locked \
-    bash scripts/build-linux.sh /build \
+    sed -i 's/\r$//' scripts/build-linux.sh \
+ && bash scripts/build-linux.sh /build \
  && /source/bin/keebcode --version
 
 # Package the pinned Zword CLI and MCP server without a Rust toolchain.
@@ -56,12 +41,10 @@ RUN set -eu; \
 FROM base AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends python3-pwntools \
  && rm -rf /var/lib/apt/lists/*
-COPY --from=analysis /usr/local/ /usr/local/
 COPY --from=build /source/bin/keebcode /opt/keebcode/bin/keebcode
 COPY --from=zword /opt/zword/ /opt/zword/
 ENV HOME=/root TERM=xterm-256color PYTHONDONTWRITEBYTECODE=1 PATH=/opt/zword:${PATH}
-RUN --network=none ldconfig \
- && mkdir -p /root/.keebcode/config /projects/runtime \
+RUN --network=none mkdir -p /root/.keebcode/config /projects/runtime \
  && printf '%s\n' 'set disable-randomization off' > /root/.gdbinit
 WORKDIR /projects/runtime
 RUN --network=none --mount=type=bind,source=tests,target=/checks \

@@ -54,6 +54,7 @@ def exercise_tools(server, config, terminal):
         os.write(master, b"\033[27u")
         wait_for(b"Cancelled")
         assert not server.requests
+        submit("/approve off")
         submit("perform task")
         output = wait_for(b"Context 3007/32768")
         assert b"completed-tool-flow" in output and len(server.requests) == 6
@@ -163,7 +164,7 @@ def exercise_background(server, config, terminal):
         return Path("/proc") / (work / filename).read_text().strip()
 
     with terminal(str(config.parent), 140) as (master, child, wait_for, _):
-        os.write(master, b"test jobs\r")
+        os.write(master, b"/approve off\rtest jobs\r")
         output = wait_for(b"Context 807/1048576", timeout=5)
         assert b"Background PID" in output and b"Background 3" in output
         assert b"Shell  0:00 / 0:01" in output
@@ -211,7 +212,7 @@ def exercise_shell(server, config, terminal):
     )]
     server.script = [(calls, 100, 10, 3, "stop"), ("shell results", 800, 10, 3, "stop")]
     with terminal(str(config.parent), 140) as (master, child, wait_for, _):
-        os.write(master, b"shell test\r")
+        os.write(master, b"/approve off\rshell test\r")
         output = wait_for(b"Context 807/1048576", timeout=6)
         assert b"[timeout 1s]" in output and b"ERROR shell timed out after 1s." in output
         schema, = server.requests[0]["tools"]
@@ -254,7 +255,7 @@ def exercise_activity(server, config, terminal):
         ([("shell", {"command": "sleep 10"})], 17000, 40, 30, "stop"),
     ]
     with terminal(str(config.parent), 145) as (master, child, wait_for, _):
-        os.write(master, b"prepare\r")
+        os.write(master, b"/approve off\rprepare\r")
         wait_for(b"Context 1409/1048576")
         server.hold_tool = True
         server.started.clear()

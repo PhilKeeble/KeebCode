@@ -37,6 +37,7 @@ def exercise_snapshots(server, terminal):
             return {"role": "user", "content": text}
 
         with terminal(home, 150) as (master, child, wait_for, _):
+            submit("/approve off")
             submit("original task")
             wait_for(b"  started\033[K")
             os.write(master, b"\033[27u")

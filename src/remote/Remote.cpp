@@ -37,6 +37,8 @@ std::string Remote::ticket() const {
 void Remote::sync(const Controller& app, const Suggestions& menu) {
     std::string next = app.settings().selected + "/" + app.mode_name() + "/" + app.settings().current().thinking;
     next += app.busy() ? "/busy" : "/idle";
+    if (!app.approvals_enabled()) next += "/auto";
+    if (auto row = app.approval_row()) next += "/approval/" + std::to_string(*row);
     if (app.reviewing()) next += "/review/" + std::to_string(app.request_number());
     for (const auto& skill : app.staged()) next += "/skill/" + skill.name;
     if (app.inspecting()) next += "/inspect";
@@ -68,6 +70,15 @@ Json Remote::action(const Json& req, Controller& app, Suggestions& menu, bool ed
     if (op == "cancel") {
         if (!app.busy()) return denied("Nothing is running.");
         app.cancel();
+    } else if (app.approval_row()) {
+        if (op != "approve" && op != "deny") return denied("Review the shell command first.");
+        const auto reason = req.contains("reason") ? req.at("reason").string() : std::string{};
+        if (reason.find('\0') != reason.npos || reason.find('\033') != reason.npos ||
+            (op == "approve" && !reason.empty())) return denied("Invalid denial reason.");
+        if (!app.decide_shell(op == "approve", reason)) {
+            change.draw = true;
+            return denied("Denial reason exceeds tool space. Shorten it and retry.");
+        }
     } else if (app.reviewing()) {
         if (app.busy()) return denied("Wait for the summary or cancel it.");
         if (op == "back") app.discard_summary();

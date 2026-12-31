@@ -85,6 +85,8 @@ def exercise_history(server, terminal):
             (skills / "Bravo.md").unlink()
             (skills / "Alpha.md").write_text("Changed on disk")
             submit("original secret=123")
+            wait_for(b"Y approve")
+            os.write(master, b"y\r")
             output = wait_for(b"Context 507/32768")
             assert b"1 + workspace" in output and b"Permission denied" not in output, output
             original, = history.glob("*.jsonl")

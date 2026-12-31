@@ -11,6 +11,7 @@ class Transcript {
 public:
     void update(std::span<const Entry> entries, int width, std::span<const ToolPreview> previews = {});
     const Rows& rows() const { return rows_; }
+    std::optional<std::size_t> tool_start() const { return tool_start_; }
 
 private:
     struct Tail {

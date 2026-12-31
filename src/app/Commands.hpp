@@ -14,7 +14,8 @@ inline constexpr Command commands[] = {
     {"/remote",  "Toggle phone control on a --remote launch"},
     {"/models",  "Choose a model profile"},
     {"/skill",   "Attach a Markdown skill to the next prompt"},
-    {"/zword",  "Toggle Zword MCP tools for this session"},
+    {"/approve", "Toggle shell approval (default on) or set on/off"},
+    {"/zword",   "Toggle Zword MCP tools for this session"},
     {"/inspect", "View the latest request  F2"},
     {"/context", "Show conversation and token usage"},
     {"/pin",     "Pin a correction after the task  /pin TEXT"},
@@ -36,6 +37,7 @@ inline std::string command_help() {
     for (auto [name, description] : commands)
         help += std::string(name) + "    " + std::string(description) + "\n";
     return help + "!COMMAND runs locally without model context\n"
+                  "Shell review    Y approve or N deny with optional reason    Enter confirm\n"
                   "Tab cycles thinking   Shift+Tab switches Execute / Plan\n"
                   "Enter queues during a turn   Esc cancels\n"
                   "F2 inspects   Ctrl+A selects the draft\n"

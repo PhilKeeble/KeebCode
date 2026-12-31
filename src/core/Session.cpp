@@ -1,11 +1,32 @@
 #include "core/Session.hpp"
 #include "core/Tokens.hpp"
 #include "data/Json.hpp"
+#include "data/Utf8.hpp"
 #include <algorithm>
 #include <stdexcept>
 #include <utility>
 
 namespace keeb {
+namespace {
+// Show control characters that would otherwise disappear or reorder the
+// command. Keep hard line breaks and never change the executable arguments.
+std::string visible_command(std::string_view command) {
+    std::string text;
+    for (std::size_t i = 0; i < command.size();) {
+        const auto start = i;
+        const auto cp = next_codepoint(command, i);
+        if ((cp < 32 && cp != '\n') || (cp >= 127 && cp <= 159) || cp == 0x061c ||
+            (cp >= 0x200b && cp <= 0x200f) || (cp >= 0x2028 && cp <= 0x202e) ||
+            (cp >= 0x2060 && cp <= 0x206f) || cp == 0xfeff) {
+            text += "\\u";
+            for (int shift = 12; shift >= 0; shift -= 4)
+                text += "0123456789abcdef"[(cp >> shift) & 15];
+        } else text += command.substr(start, i - start);
+    }
+    return text;
+}
+}
+
 std::size_t History::interrupted() const {
     return std::ranges::count_if(turns, [](const Turn& t) { return t.answer.empty(); });
 }
@@ -152,14 +173,22 @@ void Session::notice(std::string text, Kind kind) {
     transcript_.push_back({kind, std::move(text)});
 }
 
+ShellDisplay::ShellDisplay(std::string_view command) {
+    // Only the running status line is shortened. Its phone snapshot must
+    // remain valid UTF-8 even when the boundary falls inside a character.
+    auto end = std::min<std::size_t>(256, command.size());
+    while (end && end < command.size() && (command[end] & 0xc0) == 0x80) --end;
+    preview = command.substr(0, end);
+}
+
 ShellDisplay Session::show_call(const Call& call) {
     ShellDisplay display;
     auto args = call.arguments;
     if (call.name == "shell") {
         try {
             const auto params = Json::parse(args);
-            auto line = params.at("command").string();
-            display.preview = line.substr(0, 256);
+            auto line = visible_command(params.at("command").string());
+            display = ShellDisplay(line);
             if (params.contains("timeout_seconds")) {
                 display.timeout = params.at("timeout_seconds").integer();
                 line = "[timeout " + std::to_string(*display.timeout) + "s]  " + line;
@@ -173,6 +202,8 @@ ShellDisplay Session::show_call(const Call& call) {
 }
 
 void Session::show_result(const std::string& name, Kind kind, const std::string& result) {
+    if (name == "shell" && result.starts_with(shell_denied))
+        return notice(name + "  " + result, kind);
     const auto split = result.find('\n');
     if (name != "shell" && name != "LOCAL" && split != result.npos)
         notice(result.substr(split+1), Kind::Output);

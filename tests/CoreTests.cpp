@@ -393,6 +393,13 @@ void streamed_layout() {
 }
 
 void tool_blocks() {
+    const std::string prefix(255, 'x');
+    const auto command = prefix + "🌍\ntail";
+    Session shell;
+    const auto status = shell.show_call({"c", "shell", Json{{"command", command}}.dump(), {}});
+    check(status.preview == prefix && shell.transcript().back().text == "TOOL  shell  " + command,
+          "Keep the full command for approval and cut only the status at a UTF-8 boundary");
+
     using namespace palette;
     ToolPreview previews[2];
     previews[0].append("wr", "{\"content\":\"first\\");

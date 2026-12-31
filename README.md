@@ -2,9 +2,21 @@
 
 Docker-first C++20 coding agent. See [overview.md](overview.md) for design and [plan.md](plan.md) for verification status.
 
+## Set up model profiles
+
+On a fresh checkout, run this once from the repository root before launching KeebCode.
+
+```powershell
+if (-not (Test-Path -LiteralPath .keebcode/config/models.toml)) {
+    Copy-Item -LiteralPath .keebcode/config/models.example.toml -Destination .keebcode/config/models.toml
+}
+```
+
+Edit endpoints and API keys in the local `models.toml`. Git ignores that file. Keep [models.example.toml](.keebcode/config/models.example.toml) safe to share by using placeholders for keys.
+
 ## Build the Ubuntu image
 
-Use Docker Desktop with Linux containers. One [Dockerfile](Dockerfile) based on pinned Ubuntu 26.04 installs the agent's tools and the distro libcurl/OpenSSL packages, calls [build-linux.sh](scripts/build-linux.sh) to compile and test KeebCode, then creates `keebcode:dev`. The first build downloads Ubuntu packages, checksum-verified [Rizin 0.9.1](https://github.com/rizinorg/rizin/releases/tag/v0.9.1) and [rz-ghidra 0.9.0](https://github.com/rizinorg/rz-ghidra/releases/tag/v0.9.0) sources, and the checksum-verified [Zword 0.2.4](https://github.com/sai2fast/zword/releases/tag/v0.2.4) Linux CLI and MCP server. The KeebCode compilation and tests run without network access. No config, skills or history enter the image.
+Use Docker Desktop with Linux containers. One [Dockerfile](Dockerfile) based on pinned Ubuntu 26.04 installs the agent's tools and the distro libcurl/OpenSSL packages, calls [build-linux.sh](scripts/build-linux.sh) to compile and test KeebCode, then creates `keebcode:dev`. The first build downloads Ubuntu packages and the checksum-verified [Zword 0.2.4](https://github.com/sai2fast/zword/releases/tag/v0.2.4) Linux CLI and MCP server. The KeebCode compilation and tests run without network access. No config, skills or history enter the image.
 
 ```powershell
 cd C:\Tools\KeebCode
@@ -43,7 +55,7 @@ C:\Tools\KeebCode\keebcode.ps1
 - No arguments opens the fullscreen chat. It makes no inference request until you send text.
 - `--remote` opens the same TUI with phone control enabled. See below.
 
-The current directory mounts read/write at `/projects/<normalized-folder-name>`. The repository's `.keebcode` mounts read/write at `/root/.keebcode`. These are the only host mounts. No container privileges, host control sockets or published ports are needed. Use a dedicated trusted workspace. **In Execute with Zword off, model shell commands run immediately.** Shell and direct file tools can modify both mounts. Changes to either mount persist after container removal. Cancellation does not undo changes.
+The current directory mounts read/write at `/projects/<normalized-folder-name>`. The repository's `.keebcode` mounts read/write at `/root/.keebcode`. These are the only host mounts. No container privileges, host control sockets or published ports are needed. Use a dedicated trusted workspace. **Each model shell command needs approval by default.** Shell and direct file tools can modify both mounts. Direct file tools run without a prompt. Changes to either mount persist after container removal. Cancellation does not undo changes.
 
 ## Phone control on a trusted LAN
 
@@ -69,22 +81,25 @@ Submitting activates each selected snapshot as a separate verbatim system messag
 
 ## Profiles and settings
 
-Docker uses this repository's [models.toml](.keebcode/config/models.toml) and [settings.toml](.keebcode/config/settings.toml). Edit them here and use `/reload` in a running session. Native Windows uses `%USERPROFILE%\.keebcode` with the same layout; the Windows launcher replaces those two home config files and mirrors skill files from this repository on every launch. Edit the repository copies to make a lasting change shared by both runtimes. The Docker launcher never reads the host home configuration.
+Docker uses the local `.keebcode/config/models.toml` and [settings.toml](.keebcode/config/settings.toml). Edit them here and use `/reload` in a running session. Native Windows uses `%USERPROFILE%\.keebcode` with the same layout. The Windows launcher replaces those two home config files and mirrors skill files from this repository on every launch. Edit the repository copies to make a lasting change shared by both runtimes. The Docker launcher never reads the host home configuration.
 
-Manage models in [models.toml](.keebcode/config/models.toml). Set `model = "glimer"` under `[general]` to choose the startup and reload profile. Each other table is a profile. Its `model` is the exact server ID advertised by `/v1/models`. Use `/models` to switch profiles for this conversation. The picker lists configured profiles. It does not load weights or change the server's loaded model.
+Manage models in your local `models.toml`. Set `model = "glimmer"` under `[general]` to choose the startup and reload profile. Each other table is a profile. Its `model` is the exact server ID advertised by `/v1/models`. Use `/models` to switch profiles for this conversation. The picker lists configured profiles. It does not load weights or change the server's loaded model.
 
 | Profile | Context | Max output | Thinking levels |
 | --- | ---: | ---: | --- |
-| glimer (default) | 350,208 | Server limit | low, medium, high, xhigh |
+| glimmer (default) | 312,000 | Server limit | low, medium, high, xhigh |
 | nemochonk | 1,048,576 | Server limit | low, high, max |
+| orca | 1,000,000 | 128,000 | Auto |
 | qwen | 1,048,576 | 131,072 | off, low, high, xhigh |
 | qwenfn | 262,144 | 64,000 | off, low, medium, xhigh |
 
-The bundled profiles point to `http://192.168.4.63:8080/v1`. Model profiles can instead use an HTTP or HTTPS OpenAI-compatible endpoint. Add `api_key = "..."` to a profile to send `Authorization: Bearer <key>` for `/models` and `/chat/completions`. No cloud login is involved. The key is plain text in the read/write mounted config and is available to shell commands inside the container. Set `stream_usage` to false if a backend rejects `stream_options`. The send check uses the latest active usage plus estimates for new text. Unmeasured messages are estimated at four UTF-8 bytes per token plus framing. No separate counting requests are made. Estimates can be high or low.
+The `orca` profile uses `orca/orcacyber-ergo-1.0` at `https://api.orcarouter.ai/v1`. Replace its masked `api_key` in your local `models.toml`. Select it with `/models`. Switching profiles keeps the active conversation, so use `/new` first if you want to start fresh with the external provider.
+
+The local profiles point to `http://192.168.4.63:8080/v1`. Model profiles can use an HTTP or HTTPS OpenAI-compatible endpoint. Add `api_key = "..."` to a profile to send `Authorization: Bearer <key>` for `/models` and `/chat/completions`. The key is plain text in the read/write mounted config and is available to shell commands inside the container. Set `stream_usage` to false if a backend rejects `stream_options`. The send check uses the latest active usage plus estimates for new text. Unmeasured messages are estimated at four UTF-8 bytes per token plus framing. No separate counting requests are made. Estimates can be high or low.
 
 The TOML reader supports the example files' subset. Use simple table and key names, double-quoted strings, booleans, decimal numbers and single-line arrays of double-quoted strings. Multiline prompt blocks use triple double quotes on separate lines with literal contents. Dotted keys, dates and nested tables are unsupported.
 
-The `glimer` profile uses [Meta’s recommended Glimmer 1.5 settings](https://dev.meta.ai/docs/muse-glimmer/settings). It sends `temperature = 1.0`, `top_p = 0.95`, `top_k = 64` and top-level `reasoning_effort = "xhigh"`. Tab cycles through low, medium, high and xhigh. Glimmer always reasons, including during compaction.
+The `glimmer` profile uses [Meta’s recommended Glimmer 1.5 settings](https://dev.meta.ai/docs/muse-glimmer/settings). It sends `temperature = 1.0`, `top_p = 0.95`, `top_k = 64` and top-level `reasoning_effort = "xhigh"`. Tab cycles through low, medium, high and xhigh. Glimmer always reasons, including during compaction.
 
 The `nemochonk` profile selects the loaded `mistral-nemochonk` model on NInfer-all. It sends top-level `reasoning_effort = "max"` and `preserve_thinking = true`, plus [Mistral's recommended sampling](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview): `temperature = 1.0`, `top_p = 1.0`, `min_p = 0.005`. Mistral gives no `top_k` recommendation, so that field is omitted. The reply cap remains with the server. The server's Mistral v15 template accepts low, high and max, renders separate system messages and tool exchanges, and retains reasoning from completed assistant replies when `preserve_thinking` is true. Retained reasoning increases context use on later requests by its actual token count. The native Windows launcher copies this repository's model profiles on every launch.
 
@@ -121,7 +136,9 @@ Compilers and tests use the disposable Linux `/tmp` directory. Pytest uses its n
 
 The Ubuntu image includes Python 3 with unittest, pytest and pwntools, GCC/G++, CMake, CTest, Ninja, Make, Bash, GNU coreutils, findutils, grep, sed, gawk, diffutils, tar, gzip, xz, zip/unzip, Git, ripgrep, jq, curl and libcurl. For compiled code, use file, nm, objdump, readelf, addr2line, strings, c++filt and gcov. Use `strace` to see the system calls a Linux program makes when you launch it inside the container. For Windows binaries, use the `x86_64-w64-mingw32-` versions of objdump and nm.
 
-For Linux debugging, GDB can launch your program and stop at breakpoints. The image sets `set disable-randomization off` in `/root/.gdbinit` so programs keep their normal address randomization. GDB's `-nx` skips that file. Rizin includes the native rz-ghidra decompiler and its processor definitions. It works offline without a Java runtime or GUI. Use batch commands through the shell since it has no interactive debugger input. Zword's CLI is also on `PATH`: try `zword inspect ./program` and `zword decompile ./program --entry --text`. It stores analysis in `.zword` under the current directory unless you pass `--store`.
+For Linux debugging, GDB can launch your program and stop at breakpoints. The image sets `set disable-randomization off` in `/root/.gdbinit` so programs keep their normal address randomization. GDB's `-nx` skips that file. Use batch commands through the shell since it has no interactive debugger input.
+
+Zword's CLI is on `PATH`. Try `zword inspect ./program` and `zword decompile ./program --entry --text`. It stores analysis in `.zword` under the current directory unless you pass `--store`.
 
 Type `/zword` to start its MCP server and make its compact 22-tool catalog available to the model in Execute mode. Type `/zword` again to stop it. The TUI reports startup errors, and saved sessions reconnect when resumed. Zword keeps its analysis in `.zword` under the workspace and can open file paths within that workspace through `--import-root`. While Zword is connected, KeebCode omits the model `shell` tool and rejects a call to it; disabling Zword restores `shell` if it is enabled in settings. Your local `!` commands remain available. Each request with Zword active carries roughly 8,000–9,000 estimated tokens of Zword tool definitions, depending on the installed version. Common analysis tools are direct; specialist operations require `discover_tools` and `invoke_tool` or `invoke_read_tool`. Plan mode does not advertise these tools. Zword keeps debugger access and `patch_write` disabled without separate server options. For native Windows, provide `zword-mcp.exe` on `PATH` or in KeebCode's current directory; KeebCode does not install it on the host. The Docker image includes Zword 0.2.4, and the launch arguments also work with 0.2.2.
 
@@ -148,6 +165,7 @@ Type `/zword` to start its MCP server and make its compact 22-tool catalog avail
 | End | Return to live output |
 | /models | Open the profile picker. Up/Down moves, Enter selects and Esc cancels. Active context is retained. |
 | /zword | Start or stop the Zword MCP tools for this session |
+| /approve | Toggle shell approval while idle. Use `/approve on` or `/approve off` to set it explicitly |
 | /reload, /context, /new | Reload TOML, show usage or start a separate session |
 | /history | View the current project's sessions and resume one |
 | /mark TEXT | Add an amber local annotation, even while streaming |
@@ -183,6 +201,16 @@ The harness watches for repeated reasoning within a stream and across requests, 
 
 The repository settings enable eight tools. For text-only chat, set `enabled = []` under `[tools]`. Use /reload to apply changes.
 
+**Shell approval starts on** at launch, on `/new` and when resuming another conversation. Use `/approve` between turns to toggle it. With approval off, the footer shows **Shell auto** and model shell calls run immediately. This switch affects only the model's `shell` tool.
+
+KeebCode shows the complete command and any timeout before each decision. Long commands wrap. Use the wheel or Page Up and Page Down to read them. Home returns to the command's start. Your unsent chat draft is set aside during review.
+
+* Press **Y**, then **Enter** to run this call once. The timeout starts when the command runs.
+* Press **N**, optionally type a reason, then **Enter** to deny this call. The model receives the denial and any reason as that call's tool result. The next call in the batch proceeds normally, with a fresh decision for each shell command.
+* **Esc** backs out of a choice. At the initial prompt it cancels the turn.
+
+On the phone, review the highlighted command and tap **Approve once** or **Deny**. Enter an optional denial reason before tapping **Deny**. Either screen can decide for the current call.
+
 **Your own ! commands can change files in either mode.** Each command starts a fresh noninteractive Bash in the workspace with `pipefail`. Check individual commands with `!command -v NAME`. Local ! input and output stay out of model traffic and token totals.
 
 | Tool | Behavior |
@@ -193,7 +221,7 @@ The repository settings enable eight tools. For text-only chat, set `enabled = [
 | search | Literal single-line text with absolute file paths, line numbers and nearby lines. Reports skipped binary files and files over 16 MiB. |
 | find | Match file basenames with * and ?. Returns absolute file paths. Both find and search support a starting path and a match offset for paging. |
 | list | Show immediate entries as absolute paths, including dotfiles, under an optional path. Defaults to the workspace root. Directories come first with a trailing slash. PARTIAL gives the next zero-based entry offset and total count. |
-| shell | Run Bash immediately with `pipefail`. Stream combined stdout and stderr and show exit status. Optional positive integer `timeout_seconds` applies only to this call. |
+| shell | Review each command by default, then run Bash with `pipefail`. Stream combined stdout and stderr and show exit status. Optional positive integer `timeout_seconds` applies only to this call. |
 | ask_user | Ask one clarifying question and wait for your response. The question appears in rose at the top of a taller input area; type below it and press Enter. Esc cancels the turn. Your answer becomes that call's tool result. |
 
 Relative paths start in `/projects/<normalized-folder-name>`. Absolute paths can target container directories such as `/tmp`, `/var/tmp`, `/opt` and `/root`. Changes outside the two mounts disappear when the container is removed. Docker and filesystem permissions govern shell and direct file writes. The TUI writes session records, but tools can change those files and make a session impossible to resume. Direct file tools still require regular text targets and reject symlink paths.

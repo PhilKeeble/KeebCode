@@ -2,6 +2,38 @@
 
 Read [overview.md](overview.md) for the design and [AGENTS.md](AGENTS.md) before changes. Maintain this file as a handoff. Separate written code from verified behavior.
 
+## Local model credentials
+
+- [x] Ignore only `/.keebcode/config/models.toml`, remove it from the index and track the sanitized `models.example.toml`. Document the one-time copy for new checkouts. The launcher still reads the local file.
+- [x] Verified the local file stayed byte-for-byte intact, the staged example differs only on the masked API key line and the test fixture remains tracked. Neither of the two earlier profile revisions checked contained the current key. Git ignore and staged whitespace checks passed.
+
+## Basalt LAN connectivity
+
+- [x] Reproduced the two recorded Glimmer connection timeouts from the KeebCode Compose environment. Windows opened TCP to its own `192.168.4.63:8080` in 20 ms. Caddy published port 8080 and both Basalt containers were running. In KeebCode's container, curl and `--probe` timed out connecting to the LAN IP after 8 seconds.
+- [x] A read-only GET to `http://host.docker.internal:8080/v1/models` returned HTTP 200 in 6 ms and listed `muse-glimmer` and `nemochonk`. KeebCode's `--probe` using temporary, key-free Glimmer settings passed twice in 9 and 12 ms. No chat generation, profile edits or network changes.
+- [x] Resolved the overlap between `basalt-ada_ingress` (`192.168.0.0/20`) and the Windows LAN (`192.168.4.0/24`). Set the ingress subnet to `10.231.80.0/24` in `C:\Tools\Basalt-Ada\compose.yaml` and recreated only Caddy and its ingress network after confirming no running or queued requests. The model container ID, its isolated network, data volume and port mapping were preserved. KeebCode still uses `http://192.168.4.63:8080/v1`.
+- [x] The unchanged KeebCode Docker configuration reached `/v1/models` over the LAN IP with HTTP 200 in 3.5 ms. Its `--probe` listed `muse-glimmer` and `nemochonk`. Windows received HTTP 200 from `/health`. Compose validated, reported both services running with no pending recreation, and confirmed Caddy publishes `0.0.0.0:8080`. The existing Windows `llm` rule permits inbound TCP 8080 on all profiles from any remote address. No firewall rules were changed. No second physical LAN client or inference request was tested.
+
+## OrcaRouter profile
+
+- [x] Add `orca` to the repository's models.toml with the supplied HTTPS endpoint, model ID, 1,000,000-token window and 128,000-token reply cap. Keep the masked key as a placeholder, leave reasoning effort on Auto and retain the existing startup selection.
+- [x] Docker loaded the mounted configuration, kept `glimmer` selected at startup and showed `orca` in `/models` with the expected window and Thinking auto. A disposable copy with a loopback endpoint and dummy key passed exact checks for the bearer header, `/v1/chat/completions`, the request body including `max_tokens = 128000`, and streamed reasoning and answer text. No live OrcaRouter request was sent. A real API key is still required.
+
+## Shell approval
+
+- [x] Default to per-call review for the model shell at startup, on `/new` and when resuming another conversation. `/approve` toggles while idle and accepts explicit `on` or `off`. Keep the full command readable on both screens and leave user `!` commands and other tools alone.
+- [x] The user approved `ERROR Shell command denied by user.` with an optional newline, `Reason: ` and their verbatim text as the matching tool result. A denial continues the batch. No additional prompt or schema fields. Preserve chat drafts, history and the existing cancellation path.
+- [x] `docker compose --progress plain build keebcode` rebuilt `keebcode:dev` through the Dockerfile and `scripts/build-linux.sh`. Core, loopback, remote and HTTPS CTests passed, as did the packaged runtime and MCP checks. Tests cover UTF-8 boundaries, wrapped multiline commands, resizing, paste, draft restoration, timeout start, invalid calls, approval off, cancellation, exit, exact batch payloads with and without a reason, and resume without execution. The phone fixture checked partial command delivery and stale decisions. A separate JavaScript DOM simulation checked the buttons, reason field and draft preservation.
+- Native Windows, physical phone interaction and live inference remain unverified. All model exchanges used offline fixtures.
+
+## Container builds from Windows checkouts
+
+- [x] Confirm the failed Docker build stopped at `set -euo pipefail` on line 2 of `scripts/build-linux.sh`. This checkout had `core.autocrlf=true` and CRLF in the working copy. Require LF for shell scripts in Git and strip trailing carriage returns from the Docker build copy for existing checkouts.
+- [x] Remove the Rizin and rz-ghidra downloads, compilation, installation, runtime copies and shell fixture calls. Build KeebCode directly from the Ubuntu base. Keep Zword, GDB, Binutils and MinGW-w64.
+- [x] With no local image and the original CRLF script, `keebcode.ps1 --container --version` built `keebcode:dev` and printed `KeebCode 0.1.0-dev`. All four offline CTests (core, loopback, remote and HTTPS) and both packaged runtime checks passed.
+- [x] A fresh checkout of the script with `core.autocrlf=true` matched the LF source byte for byte. `docker compose --progress plain build keebcode` reran all four CTests successfully and reused the packaged checks for the identical image. `keebcode.ps1 --version` launched the installed image successfully.
+- [x] A read-only, network-disabled image check found no Rizin or Ghidra commands, libraries, plugins or data directories. GDB, objdump, MinGW-w64, Zword 0.2.4 and its MCP server remain available. No live model requests were sent.
+
 ## Windows build rule
 
 - [x] Replaced the root AGENTS.md build and test rules at the user's request: native Windows builds and host fixtures require a user-requested Windows task, and builds must use `scripts/build-windows.ps1`. On failure, retry that script with elevated access or ask the user to run it. No alternate compiler, generator or build entry point. Updated overview.md to match. This documentation change needs no build test.

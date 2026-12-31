@@ -19,6 +19,7 @@ std::string diff(const std::string& path, std::string_view before, std::string_v
                  bool created = false, bool removed = false);
 std::string browse(const std::string& name, const Json& args, std::size_t limit,
                    int context, std::stop_token stop);
+std::string shell_command_error(std::string_view line);
 Result command(const std::string& line, std::optional<int> timeout, std::size_t limit,
                std::stop_token stop, const Display& show, ShellProcess& process);
 std::string read_text(const Json& args, std::size_t limit, std::stop_token stop);

@@ -17,9 +17,12 @@ struct Call {
     std::string id, name, arguments, result;
 };
 struct ShellDisplay {
+    ShellDisplay() = default;
+    explicit ShellDisplay(std::string_view command);
     std::string preview;
     std::optional<int> timeout{};
 };
+inline constexpr std::string_view shell_denied = "ERROR Shell command denied by user.";
 // Ephemeral display only. Never use a preview for execution or serialization.
 struct ToolPreview {
     std::string name, text;

@@ -20,6 +20,7 @@ from queue_flow import exercise_queue
 from loop_flow import exercise_loops
 from snapshot_flow import exercise_snapshots
 from question_flow import exercise_questions
+from approval_flow import exercise_approvals
 
 
 class Chat(BaseHTTPRequestHandler):
@@ -153,7 +154,7 @@ def exercise_terminal(server, home, columns, quit_command):
             return
         os.write(master, b"/")
         menu = wait_for(b"Esc dismiss")
-        for name in (b"help", b"context", b"compact", b"models", b"skill", b"inspect", b"reload", b"new", b"history", b"mark", b"remote"):
+        for name in (b"help", b"context", b"compact", b"models", b"skill", b"inspect", b"reload", b"new", b"history", b"mark", b"remote", b"approve"):
             assert b"/" + name in menu, menu
         os.write(master, b"\033[A")
         assert b"/exit" in menu and b"/compact run" not in menu and b"/accept" not in menu
@@ -678,6 +679,7 @@ def exercise(server, home):
     exercise_history(server, terminal)
     exercise_snapshots(server, terminal)
     exercise_questions(server, home, terminal)
+    exercise_approvals(server, home, terminal)
 
 
 @contextmanager

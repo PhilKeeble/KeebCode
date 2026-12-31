@@ -48,6 +48,11 @@ public:
     void inspect() { inspecting_ = !inspecting_; }
     bool inspecting() const { return inspecting_; }
     bool busy() const { return busy_; }
+    bool approvals_enabled() const { return approvals_enabled_; }
+    std::optional<std::size_t> approval_row() const {
+        return execution_ ? execution_->approval_row : std::nullopt;
+    }
+    bool decide_shell(bool approve, const std::string& reason = {});
     const std::optional<std::string>& waiting_question() const { return question_; }
     bool zword_active() const { return bool(zword_); }
     bool executing() const { return execution_.has_value(); }
@@ -130,6 +135,7 @@ private:
         ShellDisplay display{};
         ShellProcess process{};
         bool queued = true;
+        std::optional<std::size_t> approval_row{};
     };
     struct Job {
         ShellProcess process;
@@ -142,6 +148,7 @@ private:
     void stop_jobs();
     int displayed_seconds_ = -1;
     std::optional<Execution> execution_;
+    bool approvals_enabled_ = true;
     std::optional<std::string> question_;
     bool invalid_question_batch_ = false;
     std::vector<ToolPreview> previews_;

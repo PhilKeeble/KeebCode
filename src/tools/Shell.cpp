@@ -4,10 +4,15 @@
 #include <stdexcept>
 
 namespace keeb {
+std::string shell_command_error(std::string_view line) {
+    if (line.find_first_not_of(" \r\t\n") == line.npos || line.find('\0') != line.npos)
+        return "ERROR supply a nonempty shell command";
+    return {};
+}
+
 Result command(const std::string& line, std::optional<int> timeout, std::size_t limit,
                std::stop_token stop, const Display& show, ShellProcess& process) {
-    if (line.find_first_not_of(" \r\t\n") == line.npos || line.find('\0') != line.npos)
-        return {false, "ERROR supply a nonempty shell command"};
+    if (auto error = shell_command_error(line); !error.empty()) return {false, error};
     std::string output;
     std::size_t total = 0;
     int code = -1;

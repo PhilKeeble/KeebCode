@@ -25,20 +25,22 @@ public:
         while (!quit_ && !console_.closed()) {
             auto size = console_.size();
             bool updates = app_.drain();
-            auto change = remote_.pump(app_, suggestions_, pasting_ || !editor_.draft.empty());
+            auto change = remote_.pump(app_, suggestions_, pasting_ || !editor_.draft.empty() ||
+                                       choice_ != ShellChoice::Review);
             if (change.quit) break;
             if (change.clear) view_.clear_history();
             if (change.draw) view_.follow();
             if (updates || change.draw || dirty || previous != size) {
                 if (!pasting_) sync_draft();
-                view_.draw(app_, editor_, suggestions_, size, remote_.enabled(), guidance_);
+                view_.draw(app_, editor_, suggestions_, size, remote_.enabled(), guidance_, choice_);
                 app_.run_queued();
             } else if (app_.busy()) view_.animate(size);
             previous = size;
             const bool partial = !pending_.empty() || windows_.pending();
             // Collect streamed fragments for roughly one display frame at a
             // time. Input wakes the poll immediately even during generation.
-            auto bytes = console_.read(partial ? 45 : app_.busy() ? 16 : remote_.enabled() ? 20 : 250);
+            const bool streaming = app_.busy() && !app_.approval_row();
+            auto bytes = console_.read(partial ? 45 : streaming ? 16 : remote_.enabled() ? 20 : 250);
             if (console_.windows_input()) windows_.append(bytes, pending_);
             else pending_ += bytes;
             dirty = !pending_.empty();
@@ -61,7 +63,9 @@ private:
     Remote remote_;
     Editor editor_;
     std::optional<Editor> held_;
-    std::optional<Editor> held_question_;
+    std::optional<Editor> held_chat_;
+    std::optional<std::size_t> approval_row_;
+    ShellChoice choice_ = ShellChoice::Review;
     bool guidance_ = false;
     View view_;
     Suggestions suggestions_;
@@ -69,15 +73,22 @@ private:
     std::string paste_;
     std::string pending_;
 
-    // Keep a partially written chat message out of summary retries.
+    // Questions, denial reasons and summary retries must not consume a chat draft.
     void sync_draft() {
-        if (app_.waiting_question() && !held_question_) {
-            held_question_ = std::exchange(editor_, {});
+        const auto approval = app_.approval_row();
+        const bool prompting = approval || app_.waiting_question();
+        if (prompting && !held_chat_) {
+            held_chat_ = std::exchange(editor_, {});
             suggestions_.close();
-        } else if (!app_.waiting_question() && held_question_) {
-            editor_ = std::move(*held_question_);
-            held_question_.reset();
+        } else if (!prompting && held_chat_) {
+            editor_ = std::move(*held_chat_);
+            held_chat_.reset();
             suggestions_.refresh(editor_.draft);
+        }
+        if (approval != approval_row_) {
+            approval_row_ = approval;
+            choice_ = ShellChoice::Review;
+            if (approval) editor_ = {};
         }
         if (app_.reviewing() && !held_) {
             held_ = std::exchange(editor_, {});
@@ -88,6 +99,39 @@ private:
             guidance_ = false;
             suggestions_.refresh(editor_.draft);
         }
+    }
+
+    bool approval_key(std::string_view key, int page) {
+        const bool escape = key == "\033" || key == "\033[27u";
+        if (escape) {
+            if (choice_ == ShellChoice::Review) app_.cancel();
+            else {
+                choice_ = ShellChoice::Review;
+                editor_ = {};
+                view_.show_command();
+            }
+        } else if (key == "\004" && editor_.draft.empty()) quit_ = true;
+        else if (!view_.can_review()) return true;
+        else if (key == "\033[5~") view_.scroll(-page);
+        else if (key == "\033[6~") view_.scroll(page);
+        else if (key == "\r" || key == "\033[13u") {
+            if (choice_ != ShellChoice::Review) {
+                if (remote_.enabled()) remote_.invalidate();
+                if (!app_.decide_shell(choice_ == ShellChoice::Approve, editor_.draft))
+                    view_.follow();
+            }
+        } else if (choice_ == ShellChoice::Deny) {
+            // Normal editing, including multiline paste, but no slash commands or shortcuts.
+            return key == "\t" || key == "\033[9u" || key == "\033[Z" || key == "\033[9;2u" ||
+                   key == "\033[27;2;9~" || key == "\033OQ" || key == "\033[12~";
+        } else if (key == "\033[A" || key == "\033OA") view_.scroll(-1);
+        else if (key == "\033[B" || key == "\033OB") view_.scroll(1);
+        else if (key == "\033[H" || key == "\033[1~") view_.show_command();
+        else if (key == "\033[F" || key == "\033[4~") view_.follow();
+        else if (key == "y" || key == "Y") choice_ = ShellChoice::Approve;
+        else if (key == "n" || key == "N") choice_ = ShellChoice::Deny;
+        else choice_ = ShellChoice::Review;
+        return true;
     }
 
     bool review_key(std::string_view key, int page) {
@@ -118,6 +162,9 @@ private:
     }
 
     void handle(std::string_view key, int page) {
+        // A denial can expose another call immediately. Buffered keystrokes
+        // belong to the previous prompt until the new one has been painted.
+        if (approval_row_ != app_.approval_row() && !pasting_) return;
         if (!pasting_) {
             if (auto event = mouse_event(key)) return mouse(*event);
             if (key == "\003" || key == "\033[99;5u") return copy_selection();
@@ -126,6 +173,8 @@ private:
                 if (view_.clear_selection()) return;
             }
         }
+        if (app_.approval_row() && !pasting_ && key != "\033[200~" && approval_key(key, page))
+            return;
         if (app_.reviewing() && !pasting_ && key != "\033[200~" && review_key(key, page)) {
             sync_draft();
             return;
@@ -139,7 +188,7 @@ private:
         if (!pasting_ && (editor_.draft.size() != length || key == "\033[201~" ||
                           (selected && !editor_.selected()))) {
             view_.clear_selection();
-            if (!app_.reviewing() && !app_.waiting_question() && !suggestions_.picking())
+            if (!app_.reviewing() && !held_chat_ && !suggestions_.picking())
                 suggestions_.refresh(editor_.draft);
         }
     }
@@ -190,8 +239,13 @@ private:
     }
 
     void dispatch(std::string_view key, int page) {
-        if (key == "\033[200~") { pasting_ = true; return; }
-        if (pasting_ && (suggestions_.picking() || (app_.reviewing() && !guidance_))) {
+        if (key == "\033[200~") {
+            if (choice_ == ShellChoice::Approve) choice_ = ShellChoice::Review;
+            pasting_ = true;
+            return;
+        }
+        if (pasting_ && (suggestions_.picking() || (app_.reviewing() && !guidance_) ||
+                        (approval_row_ && choice_ != ShellChoice::Deny))) {
             if (key == "\033[201~") pasting_ = false;
             return;
         }
@@ -264,7 +318,7 @@ private:
         }
         if (key == "\033[H") { editor_.move_to(0); return; }
         if (key == "\177" || key == "\b") {
-            if (!editor_.cursor && !held_) return app_.drop_skill();
+            if (!editor_.cursor && !held_ && !held_chat_) return app_.drop_skill();
             return editor_.backspace();
         }
         if (key == "\033[3~") return editor_.erase();

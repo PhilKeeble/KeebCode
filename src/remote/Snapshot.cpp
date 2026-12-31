@@ -50,7 +50,8 @@ Json Remote::snapshot(const Json& req, const Controller& app, const Suggestions&
     const auto& b = app.browser();
     const bool inspect = b ? !b->body.empty() : app.inspecting();
     const auto& profile = app.settings().current();
-    std::string screen = app.reviewing() ? "compact" : inspect ? "inspect" : b ? (b->view ? "session" : "history") :
+    const auto approval = app.approval_row();
+    std::string screen = approval ? "approval" : app.reviewing() ? "compact" : inspect ? "inspect" : b ? (b->view ? "session" : "history") :
                          menu.picking() ? "picker" : "chat";
     std::string epoch = instance_ + "-" + std::to_string(generation_);
     if (b) epoch += "/history/" + std::to_string(b->selected) + (b->view ? "/open" : "");
@@ -108,10 +109,11 @@ Json Remote::snapshot(const Json& req, const Controller& app, const Suggestions&
             if (part.more || cur.space < 4) { cur.more = true; break; }
         }
     }
-    std::string status = app.loop_detected() ? "Loop Detected" : app.compacting() ? "Compacting" :
+    std::string status = approval ? "Approve shell?" : app.loop_detected() ? "Loop Detected" : app.compacting() ? "Compacting" :
                          app.queued_count() ? "Message queued" : app.executing() ? "Running" :
                          app.preparing_tool() ? "Preparing" : app.busy() ? "Streaming" :
                          app.reviewing() ? "Review summary" : "Ready";
+    if (!app.approvals_enabled()) status += " · Shell auto";
     Json result{{"ticket",ticket()},{"epoch",epoch},{"reset",reset},
                 {"row",cur.row},{"offset",cur.offset},{"more",cur.more},{"changes",std::move(cur.chunks)},
                 {"view",screen},{"history",bool(b)},{"items",std::move(items)},{"staged",std::move(staged)},
@@ -121,6 +123,10 @@ Json Remote::snapshot(const Json& req, const Controller& app, const Suggestions&
                 {"busy",app.busy()},{"status",status},{"usage",app.status(200)},
                 {"message",b ? b->error : app.shell_status(160)}};
     if (app.reviewing()) result["canAccept"] = app.summary_ready();
+    // Enable phone decisions only once the full action has reached the page.
+    if (approval && (std::size_t(cur.row) > *approval ||
+        (std::size_t(cur.row) == *approval && std::size_t(cur.offset) == app.transcript()[*approval].text.size())))
+        result["approvalRow"] = static_cast<int>(*approval);
     if (b && b->view && b->request && b->error.empty()) {
         result["message"] = "Request " + std::to_string(b->request) + "/" +
             std::to_string(b->view->position.request) + "   " + b->view->details.at(b->request-1);

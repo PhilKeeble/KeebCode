@@ -55,6 +55,7 @@ std::string header(const Controller& app, int columns, bool remote) {
     const auto& profile = app.settings().current();
     Bar bar(columns, remote ? "KeebCode  REMOTE" : "KeebCode", profile.name.empty() ? profile.model : profile.name);
     if (app.loop_detected()) return bar.render(lavender, "Loop Detected", red);
+    if (app.approval_row()) return bar.render(lavender, "Waiting for approval", rose);
     if (app.waiting_question()) return bar.render(lavender, "Awaiting your answer   Esc cancels");
     if (!app.busy()) return bar.render(lavender);
     const Text progress = app.compacting() ? "Compacting   Esc cancels" :
@@ -72,6 +73,7 @@ void footer(Lines& frame, const Controller& app, int columns, const std::string&
     if (!spinner.empty()) mode = std::string(spinner) + " " +
         (app.compacting() ? "Compacting" : columns < 24 ? app.mode_name() : app.activity_name());
     if (app.zword_active()) mode += " + Zword";
+    else if (!app.approvals_enabled()) mode += "  Shell auto";
     if (columns >= 26 + static_cast<int>(level.size())) level = "Thinking " + level;
     Bar bar(columns, mode, level);
     // Borrow the separator row on narrow screens rather than overlapping labels.
@@ -147,6 +149,11 @@ void View::scroll(int lines) {
     if (top_ == last_page_) follow();
 }
 
+void View::show_command() {
+    clear_selection();
+    top_ = std::min(last_page_, static_cast<int>(history_.tool_start().value_or(0)));
+}
+
 void View::inspect(const Controller& app, int width) {
     // A serialized request can span millions of bytes. Its number changes
     // once per generation, and changing history or width resets the cache.
@@ -172,7 +179,8 @@ void View::inspect(const Controller& app, int width) {
     }
 }
 
-void View::draw(const Controller& app, const Editor& editor, const Suggestions& suggestions, Size size, bool remote, bool guidance) {
+void View::draw(const Controller& app, const Editor& editor, const Suggestions& suggestions, Size size,
+                bool remote, bool guidance, ShellChoice choice) {
     const auto review = app.reviewing() ? app.request_number() : 0;
     if (review != review_request_) {
         review_request_ = review;
@@ -188,13 +196,15 @@ void View::draw(const Controller& app, const Editor& editor, const Suggestions& 
         return;
     }
     const int width = size.width - 5;
-    if (width != width_) clear_history();
+    const auto approval = app.approval_row();
+    const bool rewrap = width != width_;
+    if (rewrap) clear_history();
     width_ = width;
     const auto& browser = app.browser();
     const bool listing = browser && !browser->view;
     const bool inspecting = browser ? !browser->body.empty() : app.inspecting();
     const auto& question = app.waiting_question();
-    const int menu = (browser || inspecting || review) ? 0 :
+    const int menu = (browser || inspecting || review || approval) ? 0 :
         question ? 0 : std::min(static_cast<int>(suggestions.items().size()), size.height - 9);
     auto draft_layout = wrap(editor.draft, width, editor.cursor);
     Rows question_rows;
@@ -206,6 +216,9 @@ void View::draw(const Controller& app, const Editor& editor, const Suggestions& 
     draft_height_ = question ? std::min(std::max(3, static_cast<int>(draft_layout.rows.size())),
                                      size.height - 7 - question_height) : 3;
     const int visible = size.height - 5 - menu - question_height - draft_height_;
+    const bool reveal = approval && (approval != approval_row_ || rewrap || visible != visible_);
+    if (approval_row_ && !approval) follow();
+    approval_row_ = approval;
     auto safe = [&](Text s) { return wrap(s, width, Text::npos, true).rows.front().text; };
     visible_ = visible;
     if (!inspecting) {
@@ -229,7 +242,9 @@ void View::draw(const Controller& app, const Editor& editor, const Suggestions& 
     }
     const auto& rows = output();
     last_page_ = std::max(0, static_cast<int>(rows.size()) - visible);
-    if (top_ >= last_page_) follow();
+    if (reveal) show_command();
+    if (approval) top_ = std::clamp(top_ < 0 ? last_page_ : top_, 0, last_page_);
+    else if (top_ >= last_page_) follow();
     int top = top_ < 0 ? last_page_ : top_;
     // Leave the last cell for erase-to-end with terminal autowrap disabled.
     const auto rule = std::string(dim) + std::string(size.width - 1, '-');
@@ -242,6 +257,13 @@ void View::draw(const Controller& app, const Editor& editor, const Suggestions& 
         title = Bar(size.width, remote ? "History  REMOTE" : "History", right).render(lavender);
     }
     auto activity = app.shell_status(size.width - 4);
+    if (approval) {
+        activity = "Shell command";
+        if (last_page_ > top) activity += "  " + std::to_string(last_page_ - top) + " lines below";
+        if (width >= int(activity.size()) + 20) activity += "    PgUp/PgDn scroll";
+        if (width >= int(activity.size()) + 16) activity += "    Home command";
+        if (width >= int(activity.size()) + 14) activity += "    End latest";
+    }
     Lines frame{std::move(title), activity.empty() ? rule :
         std::string(rose) + "  " + safe(activity)};
     for (int i = top; i < top + visible; ++i) {
@@ -264,7 +286,13 @@ void View::draw(const Controller& app, const Editor& editor, const Suggestions& 
         frame.push_back(std::string(selected ? rose : muted) + (selected ? "  > " : "    ") +
                         safe(label + item.description));
     }
-    if (menu) frame.push_back(std::string(muted) + safe(suggestions.picking_skill()
+    if (approval) {
+        const auto hint = choice == ShellChoice::Deny
+            ? (width >= 41 ? "Optional reason    Enter deny    Esc back" :
+               width >= 29 ? "Optional reason    Enter deny" : "Enter to deny")
+            : choice == ShellChoice::Approve ? "Approve once?" : width >= 23 ? "Run this shell command?" : "Run command?";
+        frame.push_back(std::string(rose) + "  " + safe(hint));
+    } else if (menu) frame.push_back(std::string(muted) + safe(suggestions.picking_skill()
         ? "  Up/Down select    Enter toggle    Esc cancel"
         : suggestions.picking()
         ? "  Up/Down select    Enter switch    Esc cancel"
@@ -287,7 +315,15 @@ void View::draw(const Controller& app, const Editor& editor, const Suggestions& 
     else frame.push_back(rule);
     int cursor_row = 0, cursor_column = 0;
     draft_.clear();
-    if (review && !guidance) {
+    const bool choosing = approval && choice != ShellChoice::Deny;
+    if (choosing) {
+        const bool confirm = choice == ShellChoice::Approve;
+        frame.push_back(std::string(rose) + "  " + (confirm ? "Enter approve" : "Y approve"));
+        frame.push_back(std::string(rose) + "  " +
+                        (confirm ? "Esc back" : width >= 27 ? "N deny with optional reason" : "N deny"));
+        frame.push_back(std::string(muted) + "  " + (confirm ? "" : "Esc cancel turn"));
+        footer(frame, app, size.width, rule, {});
+    } else if (review && !guidance) {
         auto hint = [&](const char* line) { frame.push_back(std::string(rose) + "  " + safe(line)); };
         if (!app.busy() && width < 43) {
             hint(app.summary_ready() ? "A accept" : "Needs retry");
@@ -338,14 +374,14 @@ void View::draw(const Controller& app, const Editor& editor, const Suggestions& 
             frame.push_back(prompt + (selecting_draft_ || editor.selected()
                 ? selection_.render(draft_[i], i, editor.selected()) : draft_[i].text));
         }
-        if (app.busy()) spinner_ = spinner_frame();
+        if (app.busy() && !approval) spinner_ = spinner_frame();
         footer(frame, app, size.width, rule, spinner_);
         cursor_row = draft_top_ + draft_layout.cursor.row - draft_first_;
         cursor_column = 4 + draft_layout.cursor.column;
     }
 
     std::optional<Cell> cursor;
-    if (!browser && !inspecting && (!review || guidance)) cursor = Cell{cursor_row, cursor_column};
+    if (!browser && !inspecting && (!review || guidance) && !choosing) cursor = Cell{cursor_row, cursor_column};
     screen_.present(std::move(frame), size, {visible, last_page_, top}, cursor);
 }
 }

@@ -1,8 +1,9 @@
 'use strict';
 const el = id => document.getElementById(id);
 const draft = el('draft'), log = el('log'), scrollBox = el('scroll');
+const reason = el('reason');
 let cursor = {}, state, commands = [], timer, stopped = false, sending = false;
-let request = 0, controlsKey = '', choicesKey = '';
+let request = 0, controlsKey = '', choicesKey = '', pendingCommand;
 const showError = msg => { el('error').textContent = msg; };
 const latest = () => { scrollBox.scrollTop = scrollBox.scrollHeight; };
 const following = () => scrollBox.scrollHeight - scrollBox.scrollTop - scrollBox.clientHeight < 60;
@@ -15,6 +16,7 @@ function button(parent, label, click, active=false) {
   b.onclick = click;
   if (active) b.className = 'current';
   parent.append(b);
+  return b;
 }
 
 function chunk(item) {
@@ -47,13 +49,27 @@ function chunk(item) {
 
 function controls(s) {
   const bar = el('controls'), choices = el('choices');
-  const key = JSON.stringify([s.view,s.history,s.busy,s.mode,s.zword,s.effort,s.canAccept]);
+  const key = JSON.stringify([s.view,s.history,s.busy,s.mode,s.zword,s.effort,s.canAccept,s.approvalRow,
+                              s.view === 'approval' && s.ticket]);
   if (key !== controlsKey) {
     controlsKey = key;
     bar.replaceChildren();
     const add = (name,op) => button(bar,name,()=>act(op));
-    if (s.busy) add('Stop','cancel');
-    if (s.view === 'chat') {
+    reason.hidden = s.approvalRow === undefined;
+    reason.value = '';
+    reason.oninput = null;
+    if (s.busy && s.view !== 'approval') add('Stop','cancel');
+    if (s.view === 'approval') {
+      const decide = (op,fields) => {
+        if (state?.ticket === s.ticket) act(op,fields);
+      };
+      if (!reason.hidden) {
+        const approve = button(bar,'Approve once',()=>decide('approve'));
+        reason.oninput = () => { approve.disabled = !!reason.value; };
+        button(bar,'Deny',()=>decide('deny',{reason:reason.value}));
+      }
+      button(bar,'Cancel turn',()=>decide('cancel'));
+    } else if (s.view === 'chat') {
       if (!s.busy) {
         add(s.mode,'mode');
         add(s.effort || 'Auto','effort');
@@ -122,8 +138,17 @@ function render(s) {
   el('empty').hidden = s.view !== 'chat' || !!log.childElementCount;
   if (s.commands) commands = s.commands;
   controls(s);
-  if (s.reset && ['history','picker','inspect'].includes(s.view)) scrollBox.scrollTop = 0;
-  else if (follow || s.reset) latest();
+  const pending = log.children[s.approvalRow];
+  if (pendingCommand !== pending) {
+    pendingCommand?.classList.remove('pending');
+    pendingCommand = pending;
+    pendingCommand?.classList.add('pending');
+    pendingCommand?.scrollIntoView({block:'start'});
+  }
+  if (!pending) {
+    if (s.reset && ['history','picker','inspect'].includes(s.view)) scrollBox.scrollTop = 0;
+    else if (follow || s.reset) latest();
+  }
   cursor = {epoch:s.epoch,row:s.row,offset:s.offset,stream:s.stream,positions:s.preview.map(p=>p.offset)};
   state = s;
   el('send').disabled = sending;

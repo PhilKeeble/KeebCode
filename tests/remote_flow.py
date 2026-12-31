@@ -31,7 +31,8 @@ def setup(home, server):
         'model = "fixture"\nname = "Test model"\ncontext = 32768\nmax_tokens = 128\n'
         'thinking_levels = ["off", "low"]\nthinking_format = "chat_template_kwargs"\n')
     server.script = [
-        ([("shell", {"command": "echo model-output"})], 500, 10, 3, "stop"),
+        ([("shell", {"command": "echo denied-output"}),
+          ("shell", {"command": "echo model-output"})], 500, 10, 3, "stop"),
         ("Verified the result.", 600, 10, 3, "stop"),
     ]
     return config
@@ -103,7 +104,7 @@ def exercise(home, config, server):
         request({"op":"poll"}, status=403, Host="other.test")
         request({"op":"poll"}, status=403, **{"X-KeebCode": ""})
         first = poll()
-        assert first["reset"] and "/remote" in first["commands"]
+        assert first["reset"] and "/remote" in first["commands"] and "/approve" in first["commands"]
         cursor = {k:first[k] for k in ("epoch", "row", "offset")}
         assert not poll(**cursor)["changes"]
         assert act("mode")["mode"] == "Plan"
@@ -137,8 +138,22 @@ def exercise(home, config, server):
         assert not more["preview"][0]["text"]
         server.hold_tool = False
         server.release.set()
+        wait(b"Y approve")
+        pending = poll()
+        assert pending["view"] == "approval"
+        assert pending["changes"][pending["approvalRow"]]["text"] == "TOOL  shell  echo denied-output"
+        assert "error" in request(dict(op="approve", ticket=state["ticket"]))
+        assert "error" in request(dict(op="send", ticket=pending["ticket"], text="/approve off"))
+        state = act("deny", reason="use the other command")
+        assert state["changes"][state["approvalRow"]]["text"] == "TOOL  shell  echo model-output"
+        assert "error" in request(dict(op="approve", ticket=pending["ticket"]))
+        assert len(server.requests) == 1
+        act("approve")
         wait(b"Verified the result.")
         state = idle()
+        assert server.requests[-1]["messages"][-2:] == [
+            {"role":"tool","tool_call_id":"call_0","content":"ERROR Shell command denied by user.\nReason: use the other command"},
+            {"role":"tool","tool_call_id":"call_1","content":"OK shell exit=0\nmodel-output\n"}]
         assert not state["busy"] and "model-output" in text(state)
         assert any(c["kind"] == "Thinking" and c["text"] == "checking" for c in state["changes"])
         assert server.requests[0]["messages"] == [
@@ -183,6 +198,22 @@ def exercise(home, config, server):
         assert first["more"]
         page = poll(epoch=first["epoch"], row=first["row"], offset=first["offset"])
         assert page["changes"][0]["append"] and text(first) + text(page) == note
+        # A phone opening midway through a long session must receive the
+        # entire command before showing the buttons. No separate payload copy.
+        act("send", text="/new")
+        act("send", text="/mark " + "x" * 131000)
+        command = "echo start #" + "x" * 1024 + "\necho end"
+        server.script = [([("shell", {"command": command})], 500, 10, 3, "tool_calls")]
+        act("send", text="long review")
+        wait(b"Y approve")
+        first = poll()
+        assert first["view"] == "approval" and first["more"] and "approvalRow" not in first
+        page = poll(epoch=first["epoch"], row=first["row"], offset=first["offset"])
+        assert not page["more"] and page["approvalRow"] == first["row"]
+        assert first["changes"][-1]["text"] + text(page) == "TOOL  shell  " + command
+        os.write(fd, b"\033[27u")
+        wait(b"Context retained")
+        assert "error" in request(dict(op="approve", ticket=page["ticket"]))
         os.write(fd, b"/remote\r")
         wait(b"Remote off")
         disabled()

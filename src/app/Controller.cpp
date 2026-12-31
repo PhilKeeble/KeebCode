@@ -196,6 +196,7 @@ void Controller::command(const std::string& line) {
     } else if (line == "/new") {
         auto next = workspace_session();
         journal_.close(tokens_.current());
+        approvals_enabled_ = true;
         zword_.reset();
         turn_mcp_definitions_.clear();
         initial_notices_.clear();
@@ -245,6 +246,10 @@ void Controller::command(const std::string& line) {
         check_budget();
     } else if (line == "/compact") {
         compact(false);
+    } else if (line == "/approve" || line == "/approve on" || line == "/approve off") {
+        approvals_enabled_ = line == "/approve" ? !approvals_enabled_ : line == "/approve on";
+        notice(approvals_enabled_ ? "Shell approval on. Review each model shell command."
+                                  : "Shell approval off. Model shell commands run immediately.");
     } else if (line == "/zword") {
         toggle_zword();
     } else if (line == "/help") {
@@ -253,7 +258,7 @@ void Controller::command(const std::string& line) {
 }
 
 bool Controller::send(const std::string& line) {
-    if (review_) return false;
+    if (review_ || approval_row()) return false;
     if (question_) return answer_question(line);
     if (line == "/inspect") { inspect(); return true; }
     const auto first = line.find_first_not_of(" \t\n\r");

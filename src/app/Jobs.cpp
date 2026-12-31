@@ -12,6 +12,7 @@ std::string duration(int seconds) {
 
 std::string Controller::shell_status(int width) const {
     std::string line;
+    if (approval_row()) return {};
     if (execution_ && execution_->call.name == "shell") {
         line = duration(elapsed_ms(tool_started_) / 1000);
         if (auto timeout = execution_->display.timeout; timeout && *timeout > 0)
@@ -46,7 +47,8 @@ void Controller::job_notice(const Job& job, std::string text, Kind kind) {
 
 bool Controller::update_jobs() {
     int seconds = -1;
-    if (execution_ && execution_->call.name == "shell") seconds = elapsed_ms(tool_started_) / 1000;
+    if (execution_ && execution_->call.name == "shell" && !approval_row())
+        seconds = elapsed_ms(tool_started_) / 1000;
     else if (!jobs_.empty()) seconds = elapsed_ms(jobs_.front().started) / 1000;
     bool dirty = std::exchange(displayed_seconds_, seconds) != seconds;
     std::erase_if(jobs_, [&](Job& job) {

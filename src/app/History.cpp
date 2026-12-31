@@ -65,6 +65,7 @@ void Controller::resume_history(Replay& saved) {
     auto backup = next.resume(saved.position, config.history.flush_interval_ms, current);
     journal_.close(tokens_.current());
     journal_ = std::move(next);
+    approvals_enabled_ = true;
     zword_.reset();
     turn_mcp_definitions_.clear();
     settings_ = std::move(config);
@@ -98,7 +99,7 @@ void Controller::resume_history(Replay& saved) {
         record_state(true);
     }
     const auto paused = session_.history().interrupted();
-    std::string message = "Session resumed. ";
+    std::string message = "Session resumed. Shell approval on. ";
     if (!backup.empty()) message += "Fragment saved to " + backup.filename().string() + ". ";
     if (paused) message += std::to_string(paused) +
         (paused == 1 ? " interrupted turn restored. " : " interrupted turns restored. ");
