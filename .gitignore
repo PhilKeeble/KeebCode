@@ -4,5 +4,6 @@
 /out/
 /.cache/
 /.keebcode/history/
+/.keebcode/config/models.toml
 /.env
 /compile_commands.json
