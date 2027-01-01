@@ -21,6 +21,7 @@ from loop_flow import exercise_loops
 from snapshot_flow import exercise_snapshots
 from question_flow import exercise_questions
 from approval_flow import exercise_approvals
+from skill_flow import exercise_skills
 
 
 class Chat(BaseHTTPRequestHandler):
@@ -680,6 +681,7 @@ def exercise(server, home):
     exercise_snapshots(server, terminal)
     exercise_questions(server, home, terminal)
     exercise_approvals(server, home, terminal)
+    exercise_skills(server, home, terminal)
 
 
 @contextmanager

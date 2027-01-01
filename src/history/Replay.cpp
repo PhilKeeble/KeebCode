@@ -40,7 +40,8 @@ std::string body(const Session& session, const Json& event, const Json& options)
         return request_body(options, history, event.at("prompt").string(), nullptr, reasoning);
     }
     const auto& turn = session.pending();
-    return request_body(options, history, turn.user, &turn, reasoning);
+    const auto catalog = event.contains("catalog") ? event.at("catalog").string() : std::string{};
+    return request_body(options, history, turn.user, &turn, reasoning, catalog);
 }
 
 struct Reader {
@@ -117,8 +118,11 @@ struct Reader {
             }
             if (e.contains("reset") && e.at("reset").boolean()) session.reset_measurements();
             result.state = e.at("state");
-            if (type == "session_start" && result.state.contains("agents_md")) {
-                session = Session(result.state.at("agents_md").string());
+            if (type == "session_start") {
+                auto saved = [&](const char* field) {
+                    return result.state.contains(field) ? result.state.at(field).string() : std::string{};
+                };
+                session = Session(saved("system_md"), saved("agents_md"));
                 result.tokens.recount(session.history());
             }
             result.state.at("model").string();
@@ -129,20 +133,19 @@ struct Reader {
             session.activate({e.at("name").string(), text()});
             result.tokens.recount(session.history());
         } else if (type == "user") {
-            result.queued.clear();
+            session.begin(text(), !result.queued.empty());
+            result.queued = {};
             pending_question.reset();
             reply_complete = false;
             meter = {};
-            session.begin(text());
         } else if (type == "continuation") {
             reply_complete = false;
             meter = {};
             session.begin_continuation();
         } else if (type == "steer") session.steer(text());
-        else if (type == "queued") {
-            result.queued.push_back(text());
-            session.show_queued(text());
-        } else if (type == "loop_detected") {
+        else if (type == "queued") result.queued.append(text());
+        else if (type == "queue_edit") result.queued.replace(e.at("index").integer(), text());
+        else if (type == "loop_detected") {
             result.loop_detected = true;
             session.notice(text(), Kind::Error);
         } else if (type == "loop_omitted") session.omit_looped_generation();
@@ -168,7 +171,10 @@ struct Reader {
             if (purpose == "steer") session.discard_partial_answer();
             result.details.push_back("Turn " + std::to_string(pos.turn) + "  " + purpose);
             summarizing = purpose == "summary";
-            if (!summarizing) meter.request(session.pending());
+            if (!summarizing) {
+                meter.request(session.pending());
+                result.last_catalog = e.contains("catalog") ? e.at("catalog").string() : std::string{};
+            }
             if (summarizing) {
                 result.summary_attempted = true;
                 summary.clear();

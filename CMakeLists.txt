@@ -31,10 +31,10 @@ add_library(keeb_core STATIC
   ${HOST_CORE}
   src/history/Journal.cpp src/history/Project.cpp src/history/Replay.cpp
   src/data/Json.cpp src/data/Utf8.cpp src/config/Toml.cpp src/config/Settings.cpp
-  src/core/Session.cpp src/core/Tokens.cpp src/core/Compaction.cpp src/core/LoopDetector.cpp src/net/Sse.cpp
+  src/core/Session.cpp src/core/Tokens.cpp src/core/Compaction.cpp src/core/LoopDetector.cpp src/core/Skills.cpp src/net/Sse.cpp
   src/providers/Chat.cpp
   src/mcp/Client.cpp
-  src/tools/Registry.cpp src/tools/Files.cpp src/tools/Browse.cpp src/tools/Diff.cpp
+  src/tools/Registry.cpp src/tools/Files.cpp src/tools/Browse.cpp src/tools/Diff.cpp src/tools/SkillRead.cpp
   src/tools/Shell.cpp src/tools/Tools.cpp)
 target_include_directories(keeb_core PUBLIC src)
 target_compile_definitions(keeb_core PUBLIC KEEBCODE_VERSION="${PROJECT_VERSION}-dev")

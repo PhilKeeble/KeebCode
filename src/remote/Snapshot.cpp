@@ -8,7 +8,7 @@ const char* label(Kind k) {
     switch (k) {
         case Kind::User: return "You";
         case Kind::Steering: return "Steering";
-        case Kind::Queued: return "Queued";
+        case Kind::SentFromQueue: return "SentFromQueue";
         case Kind::Thinking: return "Thinking";
         case Kind::Answer: return "Assistant";
         case Kind::Info: return "Info";
@@ -30,6 +30,14 @@ struct Cursor {
     Json::Array chunks;
     bool more = false;
 
+    bool advance(std::size_t count) {
+        if (more || std::size_t(row + 1) == count) return false;
+        ++row;
+        offset = 0;
+        more = chunks.size() >= 256 || space < 4;
+        return !more;
+    }
+
     void append(const char* kind, std::string_view text) {
         if (offset < 0 || std::size_t(offset) > text.size()) throw std::runtime_error("Invalid cursor");
         if (!text.empty() && std::size_t(offset) < text.size() && (text[offset] & 0xc0) == 0x80)
@@ -37,7 +45,7 @@ struct Cursor {
         text.remove_prefix(offset);
         auto n = std::min(space, text.size());
         while (n && n < text.size() && (text[n] & 0xc0) == 0x80) --n;
-        if (n || !offset)
+        if (n || (!offset && text.empty()))
             chunks.push_back({{"kind",kind},{"append",offset != 0},{"text",std::string(text.substr(0,n))}});
         offset += int(n);
         space -= n;
@@ -68,7 +76,8 @@ Json Remote::snapshot(const Json& req, const Controller& app, const Suggestions&
     }
     Json::Array items, staged, previews;
     auto history = app.transcript().size();
-    auto count = inspect ? (b || app.staged().empty() ? 1u : app.staged().size()) :
+    const auto files = app.request().empty() ? app.instructions().size() : 0;
+    auto count = inspect ? (b ? 1u : std::max<std::size_t>(1, files + app.staged().size())) :
                  (b && !b->view ? 0u : history);
     if (std::size_t(cur.row) >= count && count) throw std::runtime_error("Invalid row");
     while (std::size_t(cur.row) < count) {
@@ -76,14 +85,13 @@ Json Remote::snapshot(const Json& req, const Controller& app, const Suggestions&
             const auto& entry = app.transcript()[cur.row];
             cur.append(label(entry.kind), entry.text);
         } else if (b) cur.append("Request", b->body);
-        else if (!app.staged().empty()) cur.append("Skill", app.staged()[cur.row].text);
+        else if (std::size_t(cur.row) < files) {
+            const auto& file = app.instructions()[cur.row];
+            cur.append(file.name.c_str(), file.text);
+        } else if (!app.staged().empty()) cur.append("Skill", app.staged()[cur.row - files].text);
         else if (!app.request().empty()) cur.append("Request", app.request());
-        else if (!app.instructions().empty()) cur.append("Instructions", app.instructions());
         else cur.append("Info", "No request yet.");
-        if (cur.more || std::size_t(cur.row + 1) == count) break;
-        ++cur.row;
-        cur.offset = 0;
-        if (cur.chunks.size() >= 256 || cur.space < 4) { cur.more = true; break; }
+        if (!cur.advance(count)) break;
     }
     if (b && !b->view) {
         for (const auto& entry : b->items) items.emplace_back(entry.label);
@@ -109,13 +117,31 @@ Json Remote::snapshot(const Json& req, const Controller& app, const Suggestions&
             if (part.more || cur.space < 4) { cur.more = true; break; }
         }
     }
+    // Edits replace waiting text without invalidating the append-only stream.
+    const auto messages = inspect || (b && !b->view) ? std::span<const std::string>{} : app.queue();
+    const bool reset_queue = reset || !req.contains("queueTicket") || req.at("queueTicket").string() != ticket();
+    Cursor queue;
+    queue.space = cur.space;
+    if (!reset_queue) {
+        queue.row = req.at("queueRow").integer();
+        queue.offset = req.at("queueOffset").integer();
+        if (queue.row < 0 || (std::size_t(queue.row) >= messages.size() && !messages.empty()))
+            throw std::runtime_error("Invalid queue cursor");
+    }
+    if (!messages.empty() && !cur.more) {
+        do {
+            queue.append("Queued", messages[queue.row]);
+        } while (queue.advance(messages.size()));
+    }
     std::string status = approval ? "Approve shell?" : app.loop_detected() ? "Loop Detected" : app.compacting() ? "Compacting" :
-                         app.queued_count() ? "Message queued" : app.executing() ? "Running" :
+                         app.executing() ? "Running" :
                          app.preparing_tool() ? "Preparing" : app.busy() ? "Streaming" :
                          app.reviewing() ? "Review summary" : "Ready";
     if (!app.approvals_enabled()) status += " · Shell auto";
     Json result{{"ticket",ticket()},{"epoch",epoch},{"reset",reset},
-                {"row",cur.row},{"offset",cur.offset},{"more",cur.more},{"changes",std::move(cur.chunks)},
+                {"row",cur.row},{"offset",cur.offset},{"more",cur.more || queue.more},{"changes",std::move(cur.chunks)},
+                {"queue",std::move(queue.chunks)},{"queueReset",reset_queue},{"queueEditing",bool(app.queue_edit())},
+                {"queueRow",queue.row},{"queueOffset",queue.offset},
                 {"view",screen},{"history",bool(b)},{"items",std::move(items)},{"staged",std::move(staged)},
                 {"selection",b ? b->selected : menu.selected()},{"preview",std::move(previews)},{"stream",stream},
                 {"mode",app.mode_name()},{"zword",app.zword_active()},

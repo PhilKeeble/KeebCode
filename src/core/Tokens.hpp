@@ -52,7 +52,7 @@ public:
     void abort_tools() { pending_context_.reset(); }
     // A saved unanswered ask_user call has no result yet, but keeps the
     // request's measured context until its answer completes the exchange.
-    void resume_tools() { pending_context_ = totals_.context.tokens; active_ = false; }
+    void resume_tools(std::int64_t catalog_delta = 0);
     // Pass prior history only when committing a completed turn.
     std::int64_t finish(Usage usage, std::optional<History> prior = std::nullopt);
     void recount(History history);

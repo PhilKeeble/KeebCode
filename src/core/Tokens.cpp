@@ -61,7 +61,8 @@ std::int64_t TurnMeter::interrupted_size(const Turn& pending) const {
 }
 
 std::int64_t protected_tokens(History history) {
-    auto total = history.instructions.empty() ? 0 : message_tokens(history.instructions);
+    std::int64_t total = 0;
+    for (const auto& file : history.instructions) total += message_tokens(file.text);
     for (const auto& skill : history.skills) total += message_tokens(skill.text);
     for (const auto& pin : history.pins) total += message_tokens(pin);
     return total;
@@ -103,6 +104,11 @@ void Tokens::finish_calls(Usage usage, std::span<const Call> calls) {
 
 void Tokens::tool_result(std::string_view text) {
     pending_context_.value() += message_tokens(text);
+}
+
+void Tokens::resume_tools(std::int64_t catalog_delta) {
+    pending_context_ = std::max<std::int64_t>(0, totals_.context.tokens + catalog_delta);
+    active_ = false;
 }
 
 Totals Tokens::current() const {

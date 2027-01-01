@@ -39,12 +39,14 @@ std::string request_body(const Profile& p, History history, const std::string& u
 }
 
 std::string request_body(Json request, History history, const std::string& user, const Turn* pending,
-                         bool replay_reasoning) {
+                         bool replay_reasoning, std::string_view catalog) {
     Json::Array messages;
-    if (!history.instructions.empty())
-        messages.push_back({{"role", "system"}, {"content", std::string(history.instructions)}});
+    for (const auto& file : history.instructions)
+        messages.push_back({{"role", "system"}, {"content", file.text}});
     for (const auto& skill : history.skills)
         messages.push_back({{"role", "system"}, {"content", skill.text}});
+    if (!catalog.empty())
+        messages.push_back({{"role", "system"}, {"content", std::string(catalog)}});
     for (const auto& turn : history.turns) {
         if (!turn.user.empty()) messages.push_back({{"role", "user"}, {"content", turn.user}});
         if (&turn == &history.turns.front())

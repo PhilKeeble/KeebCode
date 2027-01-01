@@ -15,7 +15,8 @@ const char* event_type(Kind kind) {
 void Controller::begin_history() {
     if (journal_.active() || !settings_.history.enabled) return;
     auto state = session_state(settings_, mode_name(), schemas_counted_, bool(zword_));
-    if (!session_.instructions().empty()) state["agents_md"] = session_.instructions();
+    for (const auto& file : session_.instructions())
+        state[file.name == "SYSTEM.md" ? "system_md" : "agents_md"] = file.text;
     journal_.begin(settings_.history, std::move(state));
     // Keep pre-chat notices in display order without creating empty sessions or copying ! output.
     for (auto index : initial_notices_) {
@@ -61,7 +62,9 @@ void Controller::resume_history(Replay& saved) {
     Journal next(directory_);
     const bool reconnect_zword = state.contains("zword_mcp") && state.at("zword_mcp").boolean();
     auto current = session_state(config, mode.c_str(), saved.counted, reconnect_zword);
-    bool reset = current.at("enabled_tools") != state.at("enabled_tools");
+    auto catalog = load_catalog(config.tools);
+    const bool reset = current.at("enabled_tools") != state.at("enabled_tools") ||
+                       saved.last_catalog != catalog.text;
     auto backup = next.resume(saved.position, config.history.flush_interval_ms, current);
     journal_.close(tokens_.current());
     journal_ = std::move(next);
@@ -72,19 +75,19 @@ void Controller::resume_history(Replay& saved) {
     initial_notices_.clear();
     session_ = std::move(saved.session);
     queued_messages_ = std::move(saved.queued);
-    queued_bytes_ = 0;
-    for (const auto& message : queued_messages_)
-        queued_bytes_ += message.size() + (queued_bytes_ ? 2 : 0);
     loop_detected_ = saved.loop_detected;
     loop_interruption_ = tool_loop_persistent_ = loop_recovery_used_ = false;
     loop_detector_.reset();
     question_ = std::move(saved.question);
     staged_.clear();
     tokens_ = saved.tokens;
+    catalog_ = std::move(catalog);
     mode_ = mode == "Plan" ? Mode::Plan : Mode::Execute;
     if (question_) {
-        tokens_.resume_tools();
-        turn_tools_ = tools_for_mode(settings_.tools, mode_, false);
+        const auto old_cost = saved.last_catalog.empty() ? 0 : message_tokens(saved.last_catalog);
+        const auto new_cost = catalog_.text.empty() ? 0 : message_tokens(catalog_.text);
+        tokens_.resume_tools(new_cost - old_cost);
+        select_turn_tools();
         call_index_ = 0;
         auto call = session_.pending().rounds.back().calls.at(0);
         execution_ = Execution{std::move(call), static_cast<std::size_t>(turn_tools_.max_result_bytes)};

@@ -23,8 +23,8 @@ Text spinner_frame() {
 class Bar {
 public:
     Bar(int columns, Text left, Text right)
-        : width_(columns - 4), left_(wrap(left, width_, Text::npos, true)),
-          right_(wrap(right, width_ - left_.columns - 1, Text::npos, true)) {}
+        : width_(columns - 4), left_(wrap(left, width_, Text::npos, 1)),
+          right_(wrap(right, width_ - left_.columns - 1, Text::npos, 1)) {}
 
     int middle_width() const {
         const int edge = std::max(left_.columns, right_.columns);
@@ -59,11 +59,65 @@ std::string header(const Controller& app, int columns, bool remote) {
     if (app.waiting_question()) return bar.render(lavender, "Awaiting your answer   Esc cancels");
     if (!app.busy()) return bar.render(lavender);
     const Text progress = app.compacting() ? "Compacting   Esc cancels" :
-                          app.queued_count() ? "Message queued" :
                           app.executing() ? "Running   Esc cancels" :
                           app.preparing_tool() ? "Preparing tool   Esc cancels" : "Streaming   Esc cancels";
-    return bar.render(lavender, bar.middle_width() >= static_cast<int>(progress.size()) ? progress :
+    return bar.render(lavender, !app.queue_edit() && bar.middle_width() >= static_cast<int>(progress.size()) ? progress :
                                 progress.substr(0, progress.find(' ')));
+}
+
+struct QueuePanel {
+    Lines lines;
+    int edit_row = 0, edit_height = 0;
+};
+
+// Reserve a bounded part of the screen outside the transcript scroll region.
+// Keep the newest entries visible until the user moves up to an older one.
+QueuePanel queue_panel(const Controller& app, const QueueEdit* edit, const Editor& editor,
+                       int editor_rows, int width, int limit, bool can_edit) {
+    QueuePanel panel;
+    const auto messages = app.queue();
+    if (messages.empty() || limit < 1) return panel;
+    const int count = static_cast<int>(messages.size());
+    const int selected = edit ? static_cast<int>(*app.queue_edit()) : -1;
+    if (limit == 1 && !edit) {
+        auto line = wrap(messages.back(), width - 9, Text::npos, 1);
+        if (line.clipped) line.rows.front().text += "…";
+        panel.lines.push_back(std::string(queued) + "  Queued  " + muted + line.rows.front().text);
+        return panel;
+    }
+    if (limit > 1) {
+        std::string label = "Queued";
+        if (edit) {
+            label = "Editing " + std::to_string(selected + 1) + "/" + std::to_string(count);
+            if (editor.draft.empty()) label += app.delivery_deferred() && count > 1
+                ? "    Enter remove and send rest" : "    Enter remove";
+            else label += app.busy() ? "    Enter save" : "    Enter send";
+            label += app.delivery_deferred() ? "    Esc send original" : "    Esc discard edits";
+        } else {
+            if (count > 1) label += " (" + std::to_string(count) + ")";
+            if (can_edit) label += "    Up to edit";
+        }
+        panel.lines.push_back(std::string(queued) + "  " + wrap(label, width, Text::npos, 1).rows.front().text);
+        --limit;
+    }
+    if (edit) panel.edit_height = std::min({editor_rows, limit, 3});
+    const int slots = limit - panel.edit_height + (edit ? 1 : 0);
+    const int first = std::max(0, std::min(count - slots, edit ? selected : count - 1));
+    const int end = std::min(count, first + slots);
+    int extra = slots - (end - first);
+    for (int i = first; i < end; ++i) {
+        if (i == selected) {
+            panel.edit_row = static_cast<int>(panel.lines.size());
+            panel.lines.resize(panel.lines.size() + panel.edit_height);
+            continue;
+        }
+        auto preview = wrap(messages[i], width - 1, Text::npos, 1 + extra);
+        if (preview.clipped) preview.rows.back().text += "…";
+        extra -= static_cast<int>(preview.rows.size()) - 1;
+        for (std::size_t line = 0; line < preview.rows.size(); ++line)
+            panel.lines.push_back(std::string(muted) + (line ? "    " : "  · ") + preview.rows[line].text);
+    }
+    return panel;
 }
 
 void footer(Lines& frame, const Controller& app, int columns, const std::string& rule, Text spinner) {
@@ -162,17 +216,22 @@ void View::inspect(const Controller& app, int width) {
     if (inspected_ == number) return;
     inspected_ = number;
     panel_.clear();
-    if (!browser && !app.staged().empty()) {
+    if (!browser && app.request().empty()) {
+        for (const auto& file : app.instructions()) {
+            auto label = file.name + "   /   System message   /   Esc to close";
+            panel_.push_back({wrap(label, width, Text::npos, 1).rows.front().text, lavender});
+            append_info(panel_, file.text, width);
+        }
+    }
+    if (!browser) {
         for (const auto& skill : app.staged()) {
             auto label = "[" + skill.name + "]  ~" + std::to_string(message_tokens(skill.text)) +
                 " tokens   /   Esc to close";
-            panel_.push_back({wrap(label, width, Text::npos, true).rows.front().text, lavender});
+            panel_.push_back({wrap(label, width, Text::npos, 1).rows.front().text, lavender});
             append_info(panel_, skill.text, width);
         }
-    } else if (!browser && app.request().empty() && !app.instructions().empty()) {
-        panel_.push_back({"AGENTS.md   /   System message   /   Esc to close", lavender});
-        append_info(panel_, app.instructions(), width);
-    } else {
+    }
+    if (panel_.empty()) {
         const auto& request = browser ? browser->body : app.request();
         if (!browser) panel_.push_back({"Latest request   /   Esc to close", lavender});
         append_info(panel_, request.empty() ? Text("No request yet.") : Text(request), width);
@@ -180,7 +239,7 @@ void View::inspect(const Controller& app, int width) {
 }
 
 void View::draw(const Controller& app, const Editor& editor, const Suggestions& suggestions, Size size,
-                bool remote, bool guidance, ShellChoice choice) {
+                bool remote, bool guidance, ShellChoice choice, const QueueEdit* edit) {
     const auto review = app.reviewing() ? app.request_number() : 0;
     if (review != review_request_) {
         review_request_ = review;
@@ -204,8 +263,9 @@ void View::draw(const Controller& app, const Editor& editor, const Suggestions& 
     const bool listing = browser && !browser->view;
     const bool inspecting = browser ? !browser->body.empty() : app.inspecting();
     const auto& question = app.waiting_question();
-    const int menu = (browser || inspecting || review || approval) ? 0 :
-        question ? 0 : std::min(static_cast<int>(suggestions.items().size()), size.height - 9);
+    const bool chat = !browser && !review && !approval && !question && !inspecting;
+    const int menu_limit = app.queue().empty() ? size.height - 9 : std::max(1, size.height - 11);
+    const int menu = chat ? std::min(static_cast<int>(suggestions.items().size()), menu_limit) : 0;
     auto draft_layout = wrap(editor.draft, width, editor.cursor);
     Rows question_rows;
     int question_height = 0;
@@ -215,11 +275,15 @@ void View::draw(const Controller& app, const Editor& editor, const Suggestions& 
     }
     draft_height_ = question ? std::min(std::max(3, static_cast<int>(draft_layout.rows.size())),
                                      size.height - 7 - question_height) : 3;
-    const int visible = size.height - 5 - menu - question_height - draft_height_;
+    const int available = size.height - 5 - menu - question_height - draft_height_;
+    if (!chat) edit = nullptr;
+    auto panel = queue_panel(app, edit, editor, static_cast<int>(draft_layout.rows.size()), width,
+        listing || inspecting ? 0 : std::min({6, size.height / 4, available - 1}), chat && !menu);
+    const int visible = available - static_cast<int>(panel.lines.size());
     const bool reveal = approval && (approval != approval_row_ || rewrap || visible != visible_);
     if (approval_row_ && !approval) follow();
     approval_row_ = approval;
-    auto safe = [&](Text s) { return wrap(s, width, Text::npos, true).rows.front().text; };
+    auto safe = [&](Text s) { return wrap(s, width, Text::npos, 1).rows.front().text; };
     visible_ = visible;
     if (!inspecting) {
         panel_.clear();
@@ -277,6 +341,8 @@ void View::draw(const Controller& app, const Editor& editor, const Suggestions& 
         else line += selecting_draft_ ? row.text : selection_.render(row, i);
         frame.push_back(std::move(line));
     }
+    const int queue_top = static_cast<int>(frame.size());
+    for (auto& line : panel.lines) frame.push_back(std::move(line));
     const int start = std::max(0, suggestions.selected() - menu + 1);
     for (int i = start; i < start + menu; ++i) {
         const auto& item = suggestions.items()[i];
@@ -286,7 +352,15 @@ void View::draw(const Controller& app, const Editor& editor, const Suggestions& 
         frame.push_back(std::string(selected ? rose : muted) + (selected ? "  > " : "    ") +
                         safe(label + item.description));
     }
-    if (approval) {
+    const bool setting = choice == ShellChoice::Setting;
+    if (edit && !edit->error.empty()) {
+        frame.push_back(std::string(red) + "  " + safe(edit->error));
+    } else if (edit && panel.lines.size() == 1) {
+        frame.push_back(std::string(queued) + "  " + safe(app.delivery_deferred()
+            ? "Editing queue    Esc sends original" : "Editing queue    Esc back"));
+    } else if (setting) {
+        frame.push_back(std::string(rose) + "  " + safe("/approve [on|off]    Enter apply    Esc back"));
+    } else if (approval) {
         const auto hint = choice == ShellChoice::Deny
             ? (width >= 41 ? "Optional reason    Enter deny    Esc back" :
                width >= 29 ? "Optional reason    Enter deny" : "Enter to deny")
@@ -315,15 +389,15 @@ void View::draw(const Controller& app, const Editor& editor, const Suggestions& 
     else frame.push_back(rule);
     int cursor_row = 0, cursor_column = 0;
     draft_.clear();
-    const bool choosing = approval && choice != ShellChoice::Deny;
+    const bool choosing = approval && choice != ShellChoice::Deny && !setting;
     if (choosing) {
         const bool confirm = choice == ShellChoice::Approve;
         frame.push_back(std::string(rose) + "  " + (confirm ? "Enter approve" : "Y approve"));
         frame.push_back(std::string(rose) + "  " +
                         (confirm ? "Esc back" : width >= 27 ? "N deny with optional reason" : "N deny"));
-        frame.push_back(std::string(muted) + "  " + (confirm ? "" : "Esc cancel turn"));
+        frame.push_back(std::string(muted) + "  " + (confirm ? "" : safe("Esc cancel turn    /approve for later calls")));
         footer(frame, app, size.width, rule, {});
-    } else if (review && !guidance) {
+    } else if (review && !guidance && !setting) {
         auto hint = [&](const char* line) { frame.push_back(std::string(rose) + "  " + safe(line)); };
         if (!app.busy() && width < 43) {
             hint(app.summary_ready() ? "A accept" : "Needs retry");
@@ -362,17 +436,28 @@ void View::draw(const Controller& app, const Editor& editor, const Suggestions& 
                 frame.push_back(std::string(rose) + (i == 0 ? "  ? " : "    ") + text);
             }
         }
-        draft_top_ = size.height - 2 - draft_height_;
+        draft_top_ = static_cast<int>(frame.size());
+        if (edit) {
+            // The original prompt stays below the rule. Only the queued entry
+            // owns the cursor and selection until the edit is finished.
+            auto saved = wrap(edit->saved_prompt.draft, width, Text::npos, draft_height_);
+            for (int i = 0; i < draft_height_; ++i) {
+                if (i >= static_cast<int>(saved.rows.size())) frame.emplace_back();
+                else frame.push_back(std::string(muted) + (i ? "    " : "  > ") + saved.rows[i].text);
+            }
+            draft_top_ = queue_top + panel.edit_row;
+            draft_height_ = panel.edit_height;
+        } else frame.resize(frame.size() + draft_height_);
         const int last = std::max(0, static_cast<int>(draft_layout.rows.size()) - draft_height_);
         draft_first_ = std::clamp(draft_first_, std::max(0, draft_layout.cursor.row - draft_height_ + 1),
                                   std::min(last, draft_layout.cursor.row));
         draft_ = std::move(draft_layout.rows);
         for (int i = draft_first_; i < draft_first_ + draft_height_; ++i) {
-            if (i >= static_cast<int>(draft_.size())) { frame.emplace_back(); continue; }
+            if (i >= static_cast<int>(draft_.size())) break;
             draft_[i].style = ink;
-            auto prompt = std::string(rose) + (i == 0 ? "  > " : "    ") + ink;
-            frame.push_back(prompt + (selecting_draft_ || editor.selected()
-                ? selection_.render(draft_[i], i, editor.selected()) : draft_[i].text));
+            auto prompt = std::string(edit ? queued : rose) + (i == 0 ? "  > " : "    ") + ink;
+            frame[draft_top_ + i - draft_first_] = prompt + (selecting_draft_ || editor.selected()
+                ? selection_.render(draft_[i], i, editor.selected()) : draft_[i].text);
         }
         if (app.busy() && !approval) spinner_ = spinner_frame();
         footer(frame, app, size.width, rule, spinner_);
@@ -381,7 +466,7 @@ void View::draw(const Controller& app, const Editor& editor, const Suggestions& 
     }
 
     std::optional<Cell> cursor;
-    if (!browser && !inspecting && (!review || guidance) && !choosing) cursor = Cell{cursor_row, cursor_column};
+    if (!browser && !inspecting && (!review || guidance || setting) && !choosing) cursor = Cell{cursor_row, cursor_column};
     screen_.present(std::move(frame), size, {visible, last_page_, top}, cursor);
 }
 }

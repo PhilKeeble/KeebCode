@@ -183,7 +183,8 @@ void Journal::end_turn(bool committed, std::int64_t measured, Totals totals) {
 }
 
 void Journal::request(const Json& options, const std::string& endpoint, const char* purpose,
-                      const std::string& user, int prefix, int keep_rounds, Totals totals) {
+                      const std::string& user, int prefix, int keep_rounds, Totals totals,
+                      const std::string& catalog) {
     if (!active()) return;
     ++pos_.request;
     before_request_ = totals;
@@ -200,6 +201,7 @@ void Journal::request(const Json& options, const std::string& endpoint, const ch
         fields["prompt"] = user;
         if (keep_rounds) fields["keep_rounds"] = keep_rounds;
     }
+    if (!catalog.empty()) fields["catalog"] = catalog;
     event("request", std::move(fields));
 }
 

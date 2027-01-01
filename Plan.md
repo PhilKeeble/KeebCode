@@ -2,6 +2,30 @@
 
 Read [overview.md](overview.md) for the design and [AGENTS.md](AGENTS.md) before changes. Maintain this file as a handoff. Separate written code from verified behavior.
 
+## Personal system prompt
+
+- [x] Created `.keebcode/config/SYSTEM.md` and verified its length is zero bytes.
+- [x] The user approved one verbatim system message before AGENTS.md and skills on every session request, including summaries. A missing or zero-byte file costs nothing. Otherwise the estimate is 4 plus the UTF-8 byte count divided by 4 and rounded up. Snapshot at startup and /new and preserve it through compaction and resume.
+- [x] Implemented the protected prompt, token count, F2 previews, history recording and Windows launcher mirroring. The PowerShell syntax check passed.
+- [x] `docker compose --progress plain build keebcode` rebuilt `keebcode:dev` via the Dockerfile and `scripts/build-linux.sh`. All four offline CTests and the packaged runtime and MCP checks passed. Verified exact order and UTF-8 text, empty and absent files, token estimates, invalid input and oversized prompt handling, tool and queue continuations, loop retry, manual and automatic compaction, phone previews, historical F2 bodies and resume with and without a saved prompt.
+- [x] The first history check needed more terminal rows to display the first diff below the additional notices. A later run failed while waiting for the interrupted log. The fixture now waits for the held stream and checks the newly created file directly. After the full build passed, the packaged image passed three additional loopback history runs. Its mounted SYSTEM.md was empty. No live inference, native Windows build or physical phone test.
+
+## Edit queued messages
+
+- [x] Keep waiting messages above the terminal and phone inputs. Only the combined sent message enters the transcript. Keep original submissions, edits and removals in the local journal and restore outstanding items on resume.
+- [x] Up on the first visual line edits the newest queued message in the terminal. Hold delivery during editing, keep the original draft and cursor, and allow Enter to save or remove an empty entry. Esc restores the saved version. If the turn finished during editing, show that leaving the edit releases the queue.
+- [x] `docker compose --progress plain build keebcode` ran `scripts/build-linux.sh` through the Dockerfile and rebuilt `keebcode:dev`. Core, loopback, remote and HTTPS CTests passed, along with the packaged runtime and MCP checks. Verified continuous thinking across submissions, exact joined user text, a question during editing, removal, command rejection, hard and wrapped lines, resizing to 40×10, the 1 MiB limit, held queue replay and resume without sending. The remote fixture verified incremental queue transfer and replacement without a transcript reset. A JavaScript DOM simulation checked the separate queue area, streaming, sent label and phone draft.
+- No live inference, native Windows build or physical phone test. Queue editing uses the terminal keyboard. The phone shows saved updates.
+
+## Discoverable skills and live shell approval
+
+- [x] Reproduced `Unknown tool read_skill` offline with the installed Docker image. The workspace binary accepted the same fixture and found all three repository skills. The launcher reuses the installed image.
+- [x] Scan only leading metadata in small blocks. Keep the approved catalogue instruction and tool schema. A loopback request returned a complete 135 KB skill with CRLF and UTF-8 despite a 512-byte result setting. Core tests covered a file over 1 MiB, cancellation, split UTF-8, malformed headers and deferred body validation.
+- [x] Count the catalogue and tool definitions together on new turns, loop retries and continuations after compaction. Loopback checks verified estimates without server usage, a full skill retained across automatic compaction, a pause when the complete result could not fit, changed metadata after reload and resume, exact F2 reconstruction and disabled discovery.
+- [x] Allow `/approve` and explicit on/off commands during active turns and review. Verified a change during tool generation, another while the first shell command ran, review of the next command in that batch, and no implicit decision for a pending command. Verified local changes during questions, compaction and remote control without inserting chat messages.
+- [x] Show waiting submissions in amber and the combined request in pink when sent. Verified terminal, phone protocol and history labels, held messages and exact joined user text. A JavaScript DOM simulation checked phone labels, button text, draft restoration and denial text across setting changes.
+- [x] `docker compose --progress plain build keebcode` ran `scripts/build-linux.sh` via the Dockerfile. All four offline CTests (core, loopback, remote, HTTPS) and both packaged runtime checks passed. A network-disabled run of the rebuilt image with read-only repository settings and skills loaded all nine tools and all three skills, reported ~186 catalogue tokens, switched approval off and on and exited cleanly. No live inference, native Windows build or physical phone test.
+
 ## Local model credentials
 
 - [x] Ignore only `/.keebcode/config/models.toml`, remove it from the index and track the sanitized `models.example.toml`. Document the one-time copy for new checkouts. The launcher still reads the local file.
@@ -21,7 +45,7 @@ Read [overview.md](overview.md) for the design and [AGENTS.md](AGENTS.md) before
 
 ## Shell approval
 
-- [x] Default to per-call review for the model shell at startup, on `/new` and when resuming another conversation. `/approve` toggles while idle and accepts explicit `on` or `off`. Keep the full command readable on both screens and leave user `!` commands and other tools alone.
+- [x] Default to per-call review for the model shell at startup, on `/new` and when resuming another conversation. `/approve` toggles at any time and accepts explicit `on` or `off`. Keep the full command readable on both screens and leave user `!` commands and other tools alone.
 - [x] The user approved `ERROR Shell command denied by user.` with an optional newline, `Reason: ` and their verbatim text as the matching tool result. A denial continues the batch. No additional prompt or schema fields. Preserve chat drafts, history and the existing cancellation path.
 - [x] `docker compose --progress plain build keebcode` rebuilt `keebcode:dev` through the Dockerfile and `scripts/build-linux.sh`. Core, loopback, remote and HTTPS CTests passed, as did the packaged runtime and MCP checks. Tests cover UTF-8 boundaries, wrapped multiline commands, resizing, paste, draft restoration, timeout start, invalid calls, approval off, cancellation, exit, exact batch payloads with and without a reason, and resume without execution. The phone fixture checked partial command delivery and stale decisions. A separate JavaScript DOM simulation checked the buttons, reason field and draft preservation.
 - Native Windows, physical phone interaction and live inference remain unverified. All model exchanges used offline fixtures.
@@ -199,7 +223,13 @@ The prior checklist and verification records below document earlier implementati
 
 ## Deferred
 
-- [ ] Revisit [compaction accuracy over time](overview.md#compaction-accuracy-over-time). Discuss deterministic and hybrid approaches with the user. Compare factual retention and task continuation across repeated compactions at 32k, 200k and 1M against the [initial Qwen comparison](tests/Compaction.md).
+### Compaction and session recall
+
+Keep semantic compaction unchanged for now. Accurate task continuation takes priority over speed and token savings. [VCC](https://github.com/lllyasviel/VCC) and [pi-vcc](https://github.com/sting8k/pi-vcc) suggest two ideas worth revisiting separately. The [paper](https://arxiv.org/html/2603.29678v3) evaluated learning from past sessions. How well an agent continues coding after repeated compactions remains an open question.
+
+- **Recall alongside existing summaries.** A visible, read-only `recall` tool could search the current session by keyword, exact phrase or regex, with role filters such as user messages only. Return short excerpts with stable IDs for expanding original entries or nearby exchanges. Keep results paginated, pair tool calls with outcomes and exclude local `!` activity, display-only content and previous recall results.
+- **Compaction alternatives.** Compare the current summary with a ranked transcript of original excerpts and a hybrid that preserves selected evidence alongside a summary. A key risk is that the agent may never think to search for an omitted constraint.
+- **Evaluation.** Revisit [compaction accuracy](overview.md#compaction-accuracy-over-time) across repeated compactions at 32k, 200k and 1M. Check whether the agent follows corrections, distinguishes failed attempts from completed work and knows when later edits invalidate earlier tests. See the [Qwen comparison](tests/Compaction.md).
 
 Coordinate additional tools, modes, and native releases with the user. No approval for extra model context is implied by this backlog.
 

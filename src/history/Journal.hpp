@@ -40,7 +40,8 @@ public:
     void continuation(Totals totals);
     void end_turn(bool committed, std::int64_t measured, Totals totals);
     void request(const Json& options, const std::string& endpoint, const char* purpose,
-                 const std::string& user, int prefix, int keep_rounds, Totals totals);
+                 const std::string& user, int prefix, int keep_rounds, Totals totals,
+                 const std::string& catalog = {});
     void finish_request(Totals totals, Usage usage, const std::string& reason, int first, int answer, int ms);
 private:
     void write(const char* type, Json fields);

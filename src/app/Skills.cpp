@@ -28,6 +28,11 @@ std::vector<std::string> Controller::skill_names() const {
     return names;
 }
 
+SkillCatalog Controller::load_catalog(const ToolSettings& tools) const {
+    if (std::ranges::find(tools.enabled, "read_skill") == tools.enabled.end()) return {};
+    return scan_skill_catalog(directory_);
+}
+
 void Controller::toggle_skill(const std::string& name) {
     auto item = std::ranges::find(staged_, name, &Skill::name);
     if (item != staged_.end()) {

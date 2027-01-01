@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import threading
 
 
 def exercise_questions(server, home, terminal):
@@ -34,6 +35,11 @@ def exercise_questions(server, home, terminal):
         assert b"? Which file should I edit?" in shown
         assert b"38;2;255;140;186m  ? Which file should I edit?" in shown
         assert len(server.requests) == 1
+        submit("/approve off")
+        wait_for(b"Shell auto")
+        assert len(server.requests) == 1
+        submit("/approve on")
+        wait_for(b"Shell approval on")
         answer = "Use src/main.cpp\nKeep the name\nUse the current style\nThen continue"
         os.write(master, b"Use src/main.cpp\033[13;2uKeep the name\033[13;2u"
                          b"Use the current style\033[13;2uThen continue")
@@ -68,6 +74,32 @@ def exercise_questions(server, home, terminal):
         submit("After cancel")
         wait_for(b"New turn.")
         assert "Cancelled?" not in json.dumps(server.requests[-1]["messages"])
+
+        # A question can take over the input while a queued message is being edited.
+        server.started = threading.Event()
+        server.release = threading.Event()
+        server.hold_thinking = True
+        server.script = [
+            ([("ask_user", {"question": "Which colour?"})], 140, 5, 2, "tool_calls"),
+            ("Colour confirmed.", 180, 5, 2, "stop"),
+            ("Queue received.", 200, 5, 2, "stop"),
+        ]
+        submit("Pick a colour")
+        assert server.started.wait(3)
+        submit("next task")
+        os.write(master, b"local draft\033[A\001edited task")
+        wait_for(b"edited task")
+        server.hold_thinking = False
+        server.release.set()
+        wait_for(b"? Which colour?")
+        os.write(master, b"blue\033[A\r")
+        wait_for(b"Esc send original")
+        assert server.requests[-1]["messages"][-1] == {
+            "role": "tool", "tool_call_id": "call_0", "content": '{"answer":"blue","status":"answered"}'}
+        os.write(master, b"\r")
+        restored = wait_for(b"Queue received.")
+        assert b"local draft" in restored
+        assert server.requests[-1]["messages"][-1] == {"role": "user", "content": "edited task"}
 
     resume = Path(home) / "question_resume"
     resumed_config = resume / ".keebcode" / "config"

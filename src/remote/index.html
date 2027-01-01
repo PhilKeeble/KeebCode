@@ -20,7 +20,10 @@ footer{border-top:1px solid var(--line);padding-bottom:max(12px,env(safe-area-in
 main{flex:1;overflow:auto;overscroll-behavior:contain;padding:14px 15px;scrollbar-color:#51405e transparent}
 article{margin-bottom:16px}article b{display:block;margin-bottom:3px;font-size:12px;color:var(--plum)}
 pre{margin:0;font:14px/1.55 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4}
-.You b,.Steering b,.Queued b,.Mark b{color:var(--pink)}.You,.Steering,.Queued{border-left:2px solid var(--pink);padding-left:10px}
+.You b,.Steering b,.SentFromQueue b,.Mark b{color:var(--pink)}.You,.Steering,.SentFromQueue{border-left:2px solid var(--pink);padding-left:10px}
+#queue{border-left:2px solid #f1c475;padding-left:10px;color:var(--soft);margin-bottom:8px}
+#queue b{font-size:12px;color:#f1c475}#waiting{max-height:16dvh;overflow:auto}
+#waiting pre+pre{margin-top:5px}
 .Thinking pre{color:#c4aacd;font-style:italic}.Info pre,.Info{color:var(--soft);font-size:12px}
 .Tool,.Output,.Success,.Failure,.Diff,#preview{padding:10px;background:#21172c;margin-bottom:2px}
 .Tool pre,.Output pre,.Success pre,.Failure pre,.Diff pre,#preview{font-size:12px}
@@ -62,6 +65,7 @@ footer{position:relative}[hidden]{display:none!important}
  <textarea id="reason" hidden rows="2" placeholder="Optional reason for denying" aria-label="Optional denial reason"></textarea>
  <div id="controls" class="row"></div>
  <div id="staged"></div><div id="hints" class="row"></div>
+ <div id="queue" hidden><b id="queueLabel"></b><div id="waiting"></div></div>
  <div id="compose" class="row"><textarea id="draft" rows="1" placeholder="Message or command" aria-label="Message or command"></textarea><button id="send" disabled>Send</button></div>
 </footer>
 <script src="/remote.js"></script>

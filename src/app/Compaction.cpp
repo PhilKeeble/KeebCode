@@ -42,7 +42,7 @@ bool Controller::checkpoint_for_compaction(const std::string& reason) {
     busy_ = false;
     try {
         const auto plan = plan_compaction(session_.history(), tokens_.current().context.tokens,
-                                          policy, settings_.current());
+                                          policy, settings_.current(), tool_context_tokens());
         if (!plan.retains_tool_result) {
             notice("Tool work paused. Compaction cannot retain a completed tool result. "
                    "Use /compact or send a new instruction.", Kind::Error);
@@ -69,7 +69,11 @@ void Controller::compact(bool automatic, std::int64_t draft_tokens, const std::s
     if (!steering.empty()) policy.prompt += "\n\n" + steering;
     auto history = session_.history();
     auto profile = settings_.current();
-    const auto plan = plan_compaction(history, tokens_.current().context.tokens, policy, profile, draft_tokens);
+    // Summary requests omit tools and the catalog. Reserve them exactly once
+    // for the next ordinary request, even if the old prompt included them.
+    select_turn_tools();
+    const auto plan = plan_compaction(history, tokens_.current().context.tokens, policy, profile,
+                                      draft_tokens + tool_context_tokens());
     const auto kept = history.turns.size() - plan.prefix;
     const bool interactive = !automatic || policy.preview_auto;
     // Each attempt starts from the same committed history. A retry never
@@ -89,7 +93,7 @@ void Controller::compact(bool automatic, std::int64_t draft_tokens, const std::s
         std::to_string(kept) + (kept == 1 ? " recent turn." : " recent turns.") +
         (plan.keep_rounds ? " Keeping " + std::to_string(plan.keep_rounds) +
             " recent tool exchanges." : "") +
-        "\nPreserving the task, pins, skills and workspace instructions.");
+        "\nPreserving the task, pins, skills and system instructions.");
     if (!steering.empty()) notice("Summary guidance\n" + steering);
     auto summary_input = summary_turns(history, plan.prefix, plan.keep_rounds);
     history.turns = summary_input;
@@ -143,10 +147,7 @@ void Controller::accept_summary() {
                 notice("No retained tool result to continue from. Send a new instruction.", Kind::Error);
                 return;
             }
-            auto all = definitions(turn_tools_);
-            all.insert(all.end(), turn_mcp_definitions_.begin(), turn_mcp_definitions_.end());
-            const auto schema = !all.empty() ? message_tokens(Json(all).dump()) : 0;
-            const auto prompt = tokens_.current().context.tokens + schema;
+            const auto prompt = tokens_.current().context.tokens + tool_context_tokens();
             if (prompt + settings_.current().max_tokens > settings_.current().context) {
                 notice("Compacted context leaves no room to continue. Send a new instruction.", Kind::Error);
                 return;

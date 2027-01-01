@@ -1,4 +1,5 @@
 #pragma once
+#include "core/MessageQueue.hpp"
 #include "history/Journal.hpp"
 #include <optional>
 #include <string_view>
@@ -10,9 +11,10 @@ struct Replay {
     Session session;
     Tokens tokens;
     std::string request;
+    std::string last_catalog;
     std::vector<std::string> details;
     std::optional<std::string> question;
-    std::vector<std::string> queued;
+    MessageQueue queued;
     bool loop_detected = false;
     bool counted = false, summary_attempted = false;
 };

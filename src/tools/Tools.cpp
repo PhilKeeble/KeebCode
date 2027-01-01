@@ -31,7 +31,8 @@ std::string file_error(const std::system_error& error) {
 }
 
 Result run_tool(const Call& call, const ToolSettings& settings, std::size_t limit,
-                std::stop_token stop, const Display& show, ShellProcess& process) {
+                std::stop_token stop, const Display& show, ShellProcess& process,
+                const SkillCatalog& catalog, const std::filesystem::path& skills_root) {
     std::string location;
     try {
         auto args = arguments(settings, call.name, call.arguments);
@@ -45,6 +46,7 @@ Result run_tool(const Call& call, const ToolSettings& settings, std::size_t limi
         if (call.name == "read") return {true, read_text(args, limit, stop)};
         if (call.name == "write" || call.name == "edit")
             return {true, change_text(call.name == "edit", args, show)};
+        if (call.name == "read_skill") return {true, read_skill_text(args, catalog, skills_root, stop)};
         return {true, browse(call.name, args, limit, settings.search_context, stop)};
     } catch (const std::system_error& e) {
         return {false, "ERROR " + call.name + " " + location + file_error(e)};

@@ -4,6 +4,7 @@ namespace keeb::palette {
 inline constexpr auto background = "\033[0;48;2;0;0;0m";
 inline constexpr auto lavender = "\033[1;38;2;188;145;255m";
 inline constexpr auto rose = "\033[1;38;2;255;140;186m";
+inline constexpr auto queued = "\033[1;38;2;241;196;117m";
 inline constexpr auto ink = "\033[22;38;2;242;239;244m";
 inline constexpr auto muted = "\033[38;2;161;159;168m";
 inline constexpr auto thinking = "\033[3;38;2;177;149;197m";

@@ -3,7 +3,7 @@ const el = id => document.getElementById(id);
 const draft = el('draft'), log = el('log'), scrollBox = el('scroll');
 const reason = el('reason');
 let cursor = {}, state, commands = [], timer, stopped = false, sending = false;
-let request = 0, controlsKey = '', choicesKey = '', pendingCommand;
+let request = 0, controlsKey = '', choicesKey = '', pendingCommand, heldDraft, reasonRow;
 const showError = msg => { el('error').textContent = msg; };
 const latest = () => { scrollBox.scrollTop = scrollBox.scrollHeight; };
 const following = () => scrollBox.scrollHeight - scrollBox.scrollTop - scrollBox.clientHeight < 60;
@@ -27,7 +27,7 @@ function chunk(item) {
     block.className = item.kind;
     if (!['Info','Output','Success','Failure','Diff','Tool'].includes(item.kind)) {
       const label = document.createElement('b');
-      label.textContent = item.kind;
+      label.textContent = item.kind === 'SentFromQueue' ? 'You · Sent from queue' : item.kind;
       block.append(label);
     }
     pre = document.createElement('pre');
@@ -56,7 +56,8 @@ function controls(s) {
     bar.replaceChildren();
     const add = (name,op) => button(bar,name,()=>act(op));
     reason.hidden = s.approvalRow === undefined;
-    reason.value = '';
+    if (reasonRow !== s.approvalRow || s.reset) reason.value = '';
+    reasonRow = s.approvalRow;
     reason.oninput = null;
     if (s.busy && s.view !== 'approval') add('Stop','cancel');
     if (s.view === 'approval') {
@@ -66,6 +67,7 @@ function controls(s) {
       if (!reason.hidden) {
         const approve = button(bar,'Approve once',()=>decide('approve'));
         reason.oninput = () => { approve.disabled = !!reason.value; };
+        reason.oninput();
         button(bar,'Deny',()=>decide('deny',{reason:reason.value}));
       }
       button(bar,'Cancel turn',()=>decide('cancel'));
@@ -108,15 +110,38 @@ function controls(s) {
     if (s.view === 'history' && !s.items.length) choices.textContent = 'No recorded sessions yet.';
   }
   log.hidden = s.view === 'picker';
-  el('compose').hidden = el('hints').hidden = s.view !== 'chat';
+  const setting = s.view === 'approval' || s.view === 'compact';
+  el('compose').hidden = s.view !== 'chat' && !setting;
+  el('hints').hidden = s.view !== 'chat';
+  if (setting !== (heldDraft !== undefined)) {
+    const previous = draft.value;
+    draft.value = setting ? '' : heldDraft;
+    heldDraft = setting ? previous : undefined;
+    draft.placeholder = setting ? '/approve [on|off] for later calls' : 'Message or command';
+    resize();
+  }
   el('staged').textContent = s.staged.map(n=>'['+n+']').join(' ');
-  el('send').textContent = s.busy ? 'Queue' : 'Send';
+  sendLabel(s);
+}
+
+function sendLabel(s) {
+  el('send').textContent = heldDraft !== undefined || /^\/approve( on| off)?$/.test(draft.value)
+    ? 'Apply' : s?.busy ? 'Queue' : 'Send';
 }
 
 function render(s) {
   const follow = following();
   if (s.reset) log.replaceChildren();
   for (const part of s.changes) chunk(part);
+  const waiting = el('waiting');
+  if (s.queueReset) waiting.replaceChildren();
+  for (const part of s.queue) {
+    if (!part.append) waiting.append(document.createElement('pre'));
+    waiting.lastChild.append(document.createTextNode(part.text));
+  }
+  el('queue').hidden = !waiting.childElementCount;
+  el('queueLabel').textContent = s.queueEditing ? 'Queued · Editing in terminal' : 'Queued';
+  if (s.queue.length) waiting.scrollTop = waiting.scrollHeight;
   el('model').textContent = s.model;
   el('state').textContent = s.status;
   el('state').className = s.busy ? 'live' : '';
@@ -149,7 +174,8 @@ function render(s) {
     if (s.reset && ['history','picker','inspect'].includes(s.view)) scrollBox.scrollTop = 0;
     else if (follow || s.reset) latest();
   }
-  cursor = {epoch:s.epoch,row:s.row,offset:s.offset,stream:s.stream,positions:s.preview.map(p=>p.offset)};
+  cursor = {epoch:s.epoch,row:s.row,offset:s.offset,stream:s.stream,positions:s.preview.map(p=>p.offset),
+            queueTicket:s.ticket,queueRow:s.queueRow,queueOffset:s.queueOffset};
   state = s;
   el('send').disabled = sending;
 }
@@ -219,6 +245,7 @@ async function act(op, fields={}, clear=false) {
 }
 
 function resize() {
+  sendLabel(state);
   draft.style.height = 'auto';
   draft.style.height = draft.scrollHeight+2+'px';
   const hints = el('hints');

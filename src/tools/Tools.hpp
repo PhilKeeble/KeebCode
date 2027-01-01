@@ -1,5 +1,6 @@
 #pragma once
 #include "core/Session.hpp"
+#include "core/Skills.hpp"
 #include "config/Settings.hpp"
 #include "data/Json.hpp"
 #include <functional>
@@ -24,6 +25,9 @@ Result command(const std::string& line, std::optional<int> timeout, std::size_t 
                std::stop_token stop, const Display& show, ShellProcess& process);
 std::string read_text(const Json& args, std::size_t limit, std::stop_token stop);
 std::string change_text(bool edit, const Json& args, const Display& show);
+std::string read_skill_text(const Json& args, const SkillCatalog& catalog,
+                            const std::filesystem::path& root, std::stop_token stop = {});
 Result run_tool(const Call& call, const ToolSettings& settings, std::size_t limit,
-                std::stop_token stop, const Display& show, ShellProcess& process);
+                std::stop_token stop, const Display& show, ShellProcess& process,
+                const SkillCatalog& catalog, const std::filesystem::path& skills_root);
 }

@@ -4,6 +4,8 @@
 #include "history/Replay.hpp"
 #include "core/Compaction.hpp"
 #include "core/LoopDetector.hpp"
+#include "core/MessageQueue.hpp"
+#include "core/Skills.hpp"
 #include "tools/Tools.hpp"
 #include "tools/Registry.hpp"
 #include "host/Process.hpp"
@@ -57,7 +59,13 @@ public:
     bool zword_active() const { return bool(zword_); }
     bool executing() const { return execution_.has_value(); }
     std::string shell_status(int width) const;
-    std::size_t queued_count() const { return queued_messages_.size(); }
+    std::span<const std::string> queue() const {
+        return browser_ && browser_->view ? browser_->view->queued.items() : queued_messages_.items();
+    }
+    std::optional<std::size_t> queue_edit() const { return queue_edit_; }
+    bool delivery_deferred() const { return delivery_deferred_; }
+    void edit_queued(std::size_t index);
+    void finish_queue_edit(const std::string* replacement);
     bool loop_detected() const { return loop_detected_; }
     bool preparing_tool() const { return tokens_.preparing_tool(); }
     const auto& previews() const { return previews_; }
@@ -90,6 +98,10 @@ private:
         std::optional<ToolFragment> fragment{};
         std::unique_ptr<mcp::Client> connected_mcp{};
     };
+    SkillCatalog load_catalog(const ToolSettings& tools) const;
+    void select_turn_tools();
+    Json::Array turn_definitions() const;
+    std::int64_t tool_context_tokens() const;
     void begin_history();
     void resume_history(Replay& saved);
     void record_state(bool reset = false);
@@ -98,7 +110,7 @@ private:
     void command(const std::string& line);
     void toggle_zword();
     bool start(const std::string& line);
-    bool queue_message(const std::string& line);
+    void queue_message(const std::string& line);
     void deliver_queued();
     void mark_loop(std::string_view reason);
     void recover_loop();
@@ -166,11 +178,13 @@ private:
     std::unique_ptr<mcp::Client> zword_;
     bool connecting_zword_ = false;
     Session session_;
+    SkillCatalog catalog_;
     std::vector<Skill> staged_;
     std::string request_;
     TurnMeter turn_meter_;
-    std::vector<std::string> queued_messages_;
-    std::size_t queued_bytes_ = 0;
+    MessageQueue queued_messages_;
+    std::optional<std::size_t> queue_edit_;
+    bool delivery_deferred_ = false;
     LoopDetector loop_detector_;
     bool loop_detected_ = false, loop_interruption_ = false;
     bool tool_loop_persistent_ = false, loop_recovery_used_ = false;

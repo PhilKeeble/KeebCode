@@ -8,7 +8,7 @@
 #include <vector>
 
 namespace keeb {
-enum class Kind { User, Queued, Steering, Thinking, Answer, Info, Error, Action, Output, Success, Failure, Diff, Mark };
+enum class Kind { User, SentFromQueue, Steering, Thinking, Answer, Info, Error, Action, Output, Success, Failure, Diff, Mark };
 struct Entry {
     Kind kind;
     std::string text;
@@ -40,6 +40,9 @@ struct Steering {
     std::size_t after_rounds;
     std::string text;
 };
+struct InstructionFile {
+    std::string name, text;
+};
 struct Skill {
     std::string name, text;
 };
@@ -57,7 +60,7 @@ struct History {
     std::span<const Turn> turns;
     std::span<const std::string> pins;
     bool summarized = false;
-    std::string_view instructions{};
+    std::span<const InstructionFile> instructions{};
     std::span<const Skill> skills{};
     std::size_t interrupted() const;
 };
@@ -68,17 +71,16 @@ std::optional<std::size_t> continuable_tool_turn(History history);
 class Session {
 public:
     Session() = default;
-    explicit Session(std::string instructions);
-    const std::string& instructions() const { return instructions_; }
-    bool has_activity() const { return transcript_.size() > (instructions_.empty() ? 0u : 1u); }
-    void begin(std::string user);
+    Session(std::string personal, std::string workspace);
+    const auto& instructions() const { return instructions_; }
+    bool has_activity() const { return transcript_.size() > instructions_.size(); }
+    void begin(std::string user, bool from_queue = false);
     void begin_continuation();
     void omit_looped_generation();
     bool pending_active() const { return pending_active_; }
     bool can_continue_from_tool() const;
     void activate(Skill skill);
     void steer(std::string text);
-    void show_queued(std::string text) { notice(std::move(text), Kind::Queued); }
     void discard_partial_answer() { pending_.answer.clear(); pending_.reasoning.clear(); }
     void append(Kind kind, const std::string& text);
     void begin_round(std::vector<Call> calls);
@@ -96,7 +98,8 @@ public:
     History history() const { return {turns_, pins_, summarized_, instructions_, skills_}; }
     const auto& transcript() const { return transcript_; }
 private:
-    std::string instructions_, new_tags_;
+    std::vector<InstructionFile> instructions_;
+    std::string new_tags_;
     std::vector<Skill> skills_;
     std::vector<Turn> turns_;
     std::vector<std::string> pins_;

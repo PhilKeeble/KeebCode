@@ -24,12 +24,14 @@ void Editor::move_to(std::size_t offset) {
     cursor = offset;
     preferred_column_ = -1;
 }
-void Editor::vertical(int direction, int width) {
+bool Editor::vertical(int direction, int width) {
     deselect();
-    if (width <= 0) return;
+    if (width <= 0) return false;
+    const auto before = cursor;
     const auto at = cursor_position(draft, width, cursor);
     if (preferred_column_ < 0) preferred_column_ = at.column;
     cursor = cursor_offset(draft, width, {at.row + direction, preferred_column_}, cursor);
+    return cursor != before;
 }
 void Editor::left() {
     if (selected_) return move_to(0);

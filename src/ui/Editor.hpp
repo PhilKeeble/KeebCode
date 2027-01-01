@@ -17,7 +17,8 @@ public:
     void left();
     void right();
     void move_to(std::size_t offset);
-    void vertical(int direction, int width);
+    // False when there is no visual row in that direction.
+    bool vertical(int direction, int width);
     void backspace();
     void erase();
 

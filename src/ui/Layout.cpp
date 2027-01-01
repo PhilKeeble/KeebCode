@@ -8,7 +8,7 @@ namespace {
 // Rendering and navigation must agree on where every byte lands, even when
 // several keystrokes arrive between frames. Stop early for cursor lookups.
 template<class Visitor>
-Cell walk(std::string_view text, int width, bool single_line, Visitor visit) {
+Cell walk(std::string_view text, int width, Visitor visit, int row_limit = 0, bool* clipped = nullptr) {
     Cell at;
     for (std::size_t i = 0; i < text.size();) {
         const auto start = i;
@@ -18,7 +18,10 @@ Cell walk(std::string_view text, int width, bool single_line, Visitor visit) {
         const bool control = cp < 32 || (cp >= 127 && cp <= 159);
         int cells = control ? 0 : cell_width(cp);
         if (cp == '\t') cells = 4;
-        if (single_line && (cp == '\n' || at.column + cells > width)) break;
+        if (row_limit && at.row + 1 >= row_limit && (cp == '\n' || at.column + cells > width)) {
+            if (clipped) *clipped = true;
+            break;
+        }
         if (at.column + cells > width) at = {at.row + 1, 0};
         if (!visit(start, at, cp)) return at;
         if (cp == '\n') at = {at.row + 1, 0};
@@ -32,9 +35,9 @@ Cell end_position(Cell at, int width) {
 }
 }
 
-Layout wrap(std::string_view text, int width, std::size_t cursor, bool single_line) {
+Layout wrap(std::string_view text, int width, std::size_t cursor, int row_limit) {
     Layout layout;
-    auto end = walk(text, width, single_line, [&](std::size_t offset, Cell at, char32_t cp) {
+    const auto end = walk(text, width, [&](std::size_t offset, Cell at, char32_t cp) {
         if (at.row == static_cast<int>(layout.rows.size())) layout.rows.push_back({{}, "", true});
         // A pipe read can end in a partial UTF-8 character. Revisit the last
         // few bytes even if a temporary replacement glyph caused a soft wrap.
@@ -49,9 +52,9 @@ Layout wrap(std::string_view text, int width, std::size_t cursor, bool single_li
         else if (cp == '\t') layout.rows.back().text += "    ";
         else if (cp >= 32 && (cp < 127 || cp > 159)) layout.rows.back().text += utf8(cp);
         return true;
-    });
+    }, row_limit, &layout.clipped);
     layout.columns = end.column;
-    if (cursor == text.size()) {
+    if (!layout.clipped && cursor == text.size()) {
         layout.cursor = end_position(end, width);
         if (layout.cursor.row > end.row) layout.rows.push_back({{}, "", true});
     }
@@ -69,7 +72,7 @@ int append_rows(Rows& rows, std::string_view text, int width, const char* style,
 }
 
 Cell cursor_position(std::string_view text, int width, std::size_t cursor) {
-    const auto at = walk(text, width, false, [cursor](std::size_t offset, Cell, char32_t) {
+    const auto at = walk(text, width, [cursor](std::size_t offset, Cell, char32_t) {
         return offset != cursor;
     });
     return cursor == text.size() ? end_position(at, width) : at;
@@ -79,7 +82,7 @@ std::size_t cursor_offset(std::string_view text, int width, Cell target, std::si
     // Short rows clamp to their last insertion point. A missing row leaves
     // the cursor where it was. Never split a wide character or a tab.
     auto result = fallback;
-    const auto end = walk(text, width, false, [&](std::size_t offset, Cell at, char32_t) {
+    const auto end = walk(text, width, [&](std::size_t offset, Cell at, char32_t) {
         if (at > target) return false;
         if (at.row == target.row) result = offset;
         return true;

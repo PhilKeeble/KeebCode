@@ -76,23 +76,41 @@ void Controller::finish_generation(Update u) {
     }
 }
 
+void Controller::select_turn_tools() {
+    turn_tools_ = tools_for_mode(settings_.tools, mode_, bool(zword_));
+    turn_mcp_definitions_ = zword_ && mode_ == Mode::Execute ? zword_->definitions() : Json::Array{};
+}
+
+Json::Array Controller::turn_definitions() const {
+    auto all = definitions(turn_tools_);
+    all.insert(all.end(), turn_mcp_definitions_.begin(), turn_mcp_definitions_.end());
+    return all;
+}
+
+std::int64_t Controller::tool_context_tokens() const {
+    auto all = turn_definitions();
+    const auto schema = all.empty() ? 0 : message_tokens(Json(std::move(all)).dump());
+    return schema + (catalog_.text.empty() ? 0 : message_tokens(catalog_.text));
+}
+
 bool Controller::start(const std::string& line) {
     const auto& p = settings_.current();
     // One snapshot governs every request and every tool dispatch in this turn.
-    turn_tools_ = tools_for_mode(settings_.tools, mode_, bool(zword_));
-    turn_mcp_definitions_ = zword_ && mode_ == Mode::Execute ? zword_->definitions() : Json::Array{};
-    auto tool_definitions = definitions(turn_tools_);
-    tool_definitions.insert(tool_definitions.end(), turn_mcp_definitions_.begin(),
-                            turn_mcp_definitions_.end());
-    const auto schema = !schemas_counted_ && !tool_definitions.empty()
-        ? message_tokens(Json(tool_definitions).dump()) : 0;
-    auto draft = message_tokens(line) + 4 + schema;
+    select_turn_tools();
+    auto draft = message_tokens(line) + 4;
     for (const auto& skill : staged_) draft += message_tokens(skill.text);
-    const auto prompt = tokens_.current().context.tokens + draft;
+    const auto prompt = tokens_.current().context.tokens + draft +
+                        (schemas_counted_ ? 0 : tool_context_tokens());
     if (prompt + p.max_tokens > p.context) {
-        if (session_.history().turns.empty() && !session_.instructions().empty())
-            throw std::runtime_error("Full AGENTS.md, input and reply allowance exceed the client window. "
-                                     "Shorten the draft, switch profiles or revise AGENTS.md and use /new. No text sent.");
+        if (session_.history().turns.empty() && !session_.instructions().empty()) {
+            std::string names;
+            for (const auto& file : session_.instructions()) {
+                if (!names.empty()) names += " and ";
+                names += file.name;
+            }
+            throw std::runtime_error("Full " + names + ", input and reply allowance exceed the client window. "
+                                     "Shorten the draft, switch profiles or revise instructions and use /new. No text sent.");
+        }
         if (auto_compact("Reserving room for the next reply. Draft held locally.", draft))
             return false;
         throw std::runtime_error("Estimated input plus output exceeds the client window. "
@@ -108,7 +126,7 @@ bool Controller::start(const std::string& line) {
         tokens_.recount(session_.history());
     }
     launch(p, session_.history(), line, prompt);
-    session_.begin(line);
+    session_.begin(line, !queued_messages_.empty());
     return true;
 }
 
@@ -116,14 +134,15 @@ void Controller::launch(Profile p, History history, const std::string& user,
                         std::int64_t prompt, const Turn* pending) {
     // The inspector and worker only read this buffer until the final event.
     // Keep a single serialized request even for million-token profiles.
-    auto options = request_options(p, review_ ? nullptr : &turn_tools_);
-    if (!review_ && !turn_mcp_definitions_.empty()) {
-        auto all = definitions(turn_tools_);
-        all.insert(all.end(), turn_mcp_definitions_.begin(), turn_mcp_definitions_.end());
-        options["tools"] = std::move(all);
+    auto options = request_options(p, nullptr);
+    if (!review_) {
+        auto all = turn_definitions();
+        if (!all.empty()) options["tools"] = std::move(all);
+        turn_meter_.request(session_.pending());
     }
-    if (!review_) turn_meter_.request(session_.pending());
-    request_ = request_body(options, history, user, pending);
+    // Summary requests omit the catalog, like tool definitions.
+    const auto catalog = review_ ? std::string{} : catalog_.text;
+    request_ = request_body(options, history, user, pending, true, catalog);
     if (!review_) loop_detector_.begin_generation();
     ++request_number_;
     if (!review_ && !pending) {
@@ -133,7 +152,7 @@ void Controller::launch(Profile p, History history, const std::string& user,
     const char* purpose = review_ ? "summary" : pending ? "continuation" : "chat";
     journal_.request(options, p.endpoint, purpose, user,
                      review_ ? int(review_->plan.prefix) : 0,
-                     review_ ? int(review_->plan.keep_rounds) : 0, tokens_.current());
+                     review_ ? int(review_->plan.keep_rounds) : 0, tokens_.current(), catalog);
     auto timed = settings_.show_timing;
     worker_ = std::jthread([this, p = std::move(p), timed](std::stop_token stop) {
         const auto started = Clock::now();

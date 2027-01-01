@@ -29,12 +29,13 @@ struct Layout {
     Rows rows{TextRow{}};
     int columns = 0;
     Cell cursor;
+    bool clipped = false;
     // A stable row boundary for resuming an append-only stream.
     std::size_t resume_row = 0, resume_byte = 0;
 };
 
 Layout wrap(std::string_view text, int width, std::size_t cursor = std::string_view::npos,
-            bool single_line = false);
+            int row_limit = 0);
 // Return the occupied columns on the final row so inline details can fit.
 int append_rows(Rows& rows, std::string_view text, int width, const char* style, Band band = Band::None);
 Cell cursor_position(std::string_view text, int width, std::size_t cursor);

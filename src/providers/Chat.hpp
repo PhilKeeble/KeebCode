@@ -25,7 +25,7 @@ Json request_options(const Profile& profile, const ToolSettings* tools);
 http::Request model_request(const Profile& profile, std::string method, std::string_view path,
                             std::string_view body = {});
 std::string request_body(Json options, History history, const std::string& user, const Turn* pending,
-                         bool replay_reasoning = true);
+                         bool replay_reasoning = true, std::string_view catalog = {});
 std::string request_body(const Profile& profile, History history, const std::string& user,
                          const ToolSettings* tools = nullptr, const Turn* pending = nullptr);
 std::vector<Call> stream_chat(const Profile& profile, const std::string& body, std::stop_token stop,

@@ -47,7 +47,7 @@ void Transcript::append(const Entry& entry, int width) {
     switch (entry.kind) {
         case Kind::User: rows_.push_back({"You", rose}); break;
         case Kind::Steering: rows_.push_back({"You  /  Steering", rose}); break;
-        case Kind::Queued: rows_.push_back({"You  /  Queued", rose}); break;
+        case Kind::SentFromQueue: append_rows(rows_, "You  /  Sent from queue", width, rose); break;
         case Kind::Thinking:
         case Kind::Answer:
         case Kind::Output: return stream(entry, width);

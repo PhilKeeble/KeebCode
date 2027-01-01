@@ -26,7 +26,7 @@ def exercise_selection(server, home, terminal):
         assert b"\033[3;18r\033[3;1H\033[3L\033[r" in scrolled
         assert b"row 07" not in scrolled and b"row 02 details" in scrolled
         os.write(master, b"\033[5~")
-        wait_for(b"6 lines below")
+        wait_for(b"10 lines below")
         copy(b"\003", "row 07")
         # After copying, a second Ctrl+C and an empty right-click must leave the TUI running.
         os.write(master, b"\003" + right + b"\033[F")

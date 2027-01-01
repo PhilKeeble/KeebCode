@@ -25,14 +25,16 @@ public:
         while (!quit_ && !console_.closed()) {
             auto size = console_.size();
             bool updates = app_.drain();
-            auto change = remote_.pump(app_, suggestions_, pasting_ || !editor_.draft.empty() ||
+            const auto waiting = app_.queue().size();
+            auto change = remote_.pump(app_, suggestions_, pasting_ || editing_queue() || !editor_.draft.empty() ||
                                        choice_ != ShellChoice::Review);
             if (change.quit) break;
             if (change.clear) view_.clear_history();
-            if (change.draw) view_.follow();
+            if (change.draw && app_.queue().size() <= waiting) view_.follow();
             if (updates || change.draw || dirty || previous != size) {
                 if (!pasting_) sync_draft();
-                view_.draw(app_, editor_, suggestions_, size, remote_.enabled(), guidance_, choice_);
+                view_.draw(app_, editor_, suggestions_, size, remote_.enabled(), guidance_, choice_,
+                           editing_queue() ? &*queue_edit_ : nullptr);
                 app_.run_queued();
             } else if (app_.busy()) view_.animate(size);
             previous = size;
@@ -62,6 +64,7 @@ private:
     Controller app_;
     Remote remote_;
     Editor editor_;
+    std::optional<QueueEdit> queue_edit_;
     std::optional<Editor> held_;
     std::optional<Editor> held_chat_;
     std::optional<std::size_t> approval_row_;
@@ -73,6 +76,45 @@ private:
     std::string paste_;
     std::string pending_;
 
+    bool editing_queue() const { return queue_edit_ && !held_ && !held_chat_; }
+
+    void finish_edit(bool save) {
+        try {
+            app_.finish_queue_edit(save ? &editor_.draft : nullptr);
+        } catch (const std::exception& e) {
+            queue_edit_->error = e.what();
+            return;
+        }
+        editor_ = std::move(queue_edit_->saved_prompt);
+        queue_edit_.reset();
+        view_.clear_selection();
+        sync_draft();
+    }
+
+    void vertical(int direction) {
+        if (app_.inspecting()) return view_.scroll(direction);
+        if (suggestions_.open()) return suggestions_.move(direction);
+        if (editor_.vertical(direction, view_.draft_width()) || held_ || held_chat_ ||
+            app_.queue().empty() || view_.draft_width() <= 0) return;
+
+        const auto messages = app_.queue();
+        auto index = app_.queue_edit().value_or(messages.size());
+        // Never lose a changed entry or commit it just by moving the cursor.
+        if (queue_edit_ && editor_.draft != messages[index]) return;
+        if (direction < 0) {
+            if (!index) return;
+            --index;
+        } else {
+            if (!queue_edit_) return;
+            if (++index == messages.size()) return finish_edit(false);
+        }
+        if (!queue_edit_) queue_edit_ = QueueEdit{std::move(editor_), {}};
+        app_.edit_queued(index);
+        editor_ = {};
+        editor_.insert(messages[index]);
+        view_.clear_selection();
+    }
+
     // Questions, denial reasons and summary retries must not consume a chat draft.
     void sync_draft() {
         const auto approval = app_.approval_row();
@@ -83,7 +125,7 @@ private:
         } else if (!prompting && held_chat_) {
             editor_ = std::move(*held_chat_);
             held_chat_.reset();
-            suggestions_.refresh(editor_.draft);
+            if (!queue_edit_) suggestions_.refresh(editor_.draft);
         }
         if (approval != approval_row_) {
             approval_row_ = approval;
@@ -97,7 +139,8 @@ private:
             editor_ = std::move(*held_);
             held_.reset();
             guidance_ = false;
-            suggestions_.refresh(editor_.draft);
+            choice_ = ShellChoice::Review;
+            if (!queue_edit_) suggestions_.refresh(editor_.draft);
         }
     }
 
@@ -173,6 +216,26 @@ private:
                 if (view_.clear_selection()) return;
             }
         }
+        // The review screens hold the chat draft separately. Give an explicit
+        // slash command its own input, never reinterpreting a denial or guidance.
+        if (!pasting_ && key == "/" && choice_ == ShellChoice::Review && !guidance_ &&
+            (app_.approval_row() || app_.reviewing())) {
+            choice_ = ShellChoice::Setting;
+            return insert(key);
+        }
+        if (choice_ == ShellChoice::Setting && !pasting_) {
+            if (key == "\r" || key == "\033[13u") {
+                if (!approval_command(editor_.draft)) return app_.input_error("Use /approve, /approve on or /approve off.");
+                if (remote_.enabled()) remote_.invalidate();
+                app_.send(editor_.draft);
+            } else if (key != "\033" && key != "\033[27u") {
+                if (key == "\004" || key == "\033OQ" || key == "\033[12~") return;
+                return dispatch(key, page);
+            }
+            choice_ = ShellChoice::Review;
+            editor_ = {};
+            return;
+        }
         if (app_.approval_row() && !pasting_ && key != "\033[200~" && approval_key(key, page))
             return;
         if (app_.reviewing() && !pasting_ && key != "\033[200~" && review_key(key, page)) {
@@ -183,12 +246,13 @@ private:
         const bool selected = editor_.selected();
         if (!pasting_ && remote_.enabled() && (key == "\r" || key == "\033[13u" ||
                 key == "\033OQ" || key == "\033[12~" || app_.browser() || suggestions_.picking()))
-            remote_.invalidate(editor_.draft == "/new" || bool(app_.browser()));
+            remote_.invalidate((!editing_queue() && editor_.draft == "/new") || bool(app_.browser()));
         dispatch(key, page);
         if (!pasting_ && (editor_.draft.size() != length || key == "\033[201~" ||
                           (selected && !editor_.selected()))) {
             view_.clear_selection();
-            if (!app_.reviewing() && !held_chat_ && !suggestions_.picking())
+            if (editing_queue()) queue_edit_->error.clear();
+            else if (!app_.reviewing() && !held_chat_ && !suggestions_.picking())
                 suggestions_.refresh(editor_.draft);
         }
     }
@@ -244,8 +308,9 @@ private:
             pasting_ = true;
             return;
         }
-        if (pasting_ && (suggestions_.picking() || (app_.reviewing() && !guidance_) ||
-                        (approval_row_ && choice_ != ShellChoice::Deny))) {
+        if (pasting_ && choice_ != ShellChoice::Setting &&
+            (suggestions_.picking() || (app_.reviewing() && !guidance_) ||
+             (approval_row_ && choice_ != ShellChoice::Deny))) {
             if (key == "\033[201~") pasting_ = false;
             return;
         }
@@ -268,12 +333,7 @@ private:
         }
         bool up = key == "\033[A" || key == "\033OA";
         bool down = key == "\033[B" || key == "\033OB";
-        if (up || down) {
-            const int direction = up ? -1 : 1;
-            if (app_.inspecting()) return view_.scroll(direction);
-            if (suggestions_.open()) return suggestions_.move(direction);
-            return editor_.vertical(direction, view_.draft_width());
-        }
+        if (up || down) return vertical(up ? -1 : 1);
         if (suggestions_.picking()) {
             if (key == "\r" || key == "\033[13u") {
                 try {
@@ -299,6 +359,7 @@ private:
         if (key == "\033" || key == "\033[27u") {
             if (app_.inspecting()) { app_.inspect(); view_.follow(); }
             else if (suggestions_.open()) suggestions_.close();
+            else if (editing_queue()) finish_edit(false);
             else if (app_.busy() || app_.waiting_question()) app_.cancel();
             return;
         }
@@ -318,13 +379,14 @@ private:
         }
         if (key == "\033[H") { editor_.move_to(0); return; }
         if (key == "\177" || key == "\b") {
-            if (!editor_.cursor && !held_ && !held_chat_) return app_.drop_skill();
+            if (!editor_.cursor && !held_ && !held_chat_ && !queue_edit_) return app_.drop_skill();
             return editor_.backspace();
         }
         if (key == "\033[3~") return editor_.erase();
         if (key == "\033[13;2u" || key == "\033[27;2;13~" || key == "\033\r" || key == "\n")
             return insert("\n");
         if (key == "\r" || key == "\033[13u") {
+            if (editing_queue()) return finish_edit(true);
             if (app_.waiting_question()) {
                 if (app_.send(editor_.draft)) {
                     editor_ = {};
@@ -361,10 +423,12 @@ private:
                 editor_ = {};
                 return suggestions_.show_models(app_.settings());
             }
+            const auto waiting = app_.queue().size();
             if (app_.send(editor_.draft)) {
                 if (editor_.draft == "/new" || app_.browser()) view_.clear_history();
                 editor_ = {};
                 sync_draft();
+                if (app_.queue().size() > waiting) return;
             }
             return view_.follow();
         }

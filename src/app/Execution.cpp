@@ -63,19 +63,22 @@ void Controller::next_tool() {
             checkpoint_for_compaction("Context threshold reached during tool work.")) return;
         return continue_turn(prompt);
     }
-    const auto room = p.context - p.max_tokens - prompt;
-    if (room <= 0) return recover_exhausted_turn("No context left for tool results.");
-
-    // Split remaining space across this batch, leaving room for protocol framing.
-    const auto share = room / static_cast<std::int64_t>(calls.size() - call_index_);
-    if (share < 256) return recover_exhausted_turn("Insufficient room for this batch.");
-    const auto limit = std::min<std::int64_t>({turn_tools_.max_result_bytes,
-        std::max(512, p.context / 8), share * 2});
     auto& call = calls[call_index_];
+    // Skill files are indivisible. Account for the actual result and check
+    // the model window before continuation, including after compaction.
+    auto limit = std::string{}.max_size();
+    if (call.name != "read_skill") {
+        const auto room = p.context - p.max_tokens - prompt;
+        if (room <= 0) return recover_exhausted_turn("No context left for tool results.");
+        const auto share = room / static_cast<std::int64_t>(calls.size() - call_index_);
+        if (share < 256) return recover_exhausted_turn("Insufficient room for this batch.");
+        limit = static_cast<std::size_t>(std::min<std::int64_t>({turn_tools_.max_result_bytes,
+            std::max(512, p.context / 8), share * 2}));
+    }
     journal_.event("tool_call", {{"index", int(call_index_)}});
     auto display = session_.show_call(call);
     tool_started_ = Steady::now();
-    execution_ = Execution{call, static_cast<std::size_t>(limit), std::move(display)};
+    execution_ = Execution{call, limit, std::move(display)};
     if (invalid_question_batch_)
         return finish_tool({Kind::Failure, "ERROR ask_user must be the only call in its batch.", true}, false);
     if (call.name == "shell" && approvals_enabled_) {
@@ -147,8 +150,7 @@ bool Controller::answer_question(const std::string& answer) {
         notice("Response exceeds available tool space. Shorten it and retry.", Kind::Error);
         return false;
     }
-    turn_tools_ = tools_for_mode(settings_.tools, mode_, bool(zword_));
-    turn_mcp_definitions_ = zword_ && mode_ == Mode::Execute ? zword_->definitions() : Json::Array{};
+    select_turn_tools();
     question_.reset();
     finish_tool({Kind::Success, result, true}, false);
     return true;
@@ -168,7 +170,8 @@ void Controller::run_queued() {
                     [show](const std::string& event) { show(Kind::Output, "MCP " + event + "\n"); });
                 result = {!reply.error, std::move(reply.text)};
             } else result = current.limit
-                ? run_tool(current.call, turn_tools_, current.limit, stop, show, current.process)
+                ? run_tool(current.call, turn_tools_, current.limit, stop, show, current.process,
+                           catalog_, directory_ / "skills")
                 : keeb::command(current.call.arguments, std::nullopt, 0, stop, show, current.process);
             validate_utf8(result.text);
             if (current.limit && result.text.size() > current.limit)

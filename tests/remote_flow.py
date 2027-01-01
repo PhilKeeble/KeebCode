@@ -93,6 +93,12 @@ def exercise(home, config, server):
         wait(b"Remote unavailable")
         disabled()
     os.environ["KEEBCODE_REMOTE"] = "1"
+    personal = config / "config/SYSTEM.md"
+    agents = Path(home) / "work/AGENTS.md"
+    personal.write_bytes(b"Personal rules\r\n")
+    agents.write_bytes(b"Project rules\n")
+    prefix = [{"role":"system","content":"Personal rules\r\n"},
+              {"role":"system","content":"Project rules\n"}]
     with terminal(home, 160) as (fd, _, wait, startup):
         assert b"REMOTE" in startup
         assert b"remote.js" in request()
@@ -126,6 +132,12 @@ def exercise(home, config, server):
         assert "from-phone" in text(poll())
         assert act("send", text="/skill")["view"] == "picker"
         assert act("pick", index=0)["staged"] == ["Review"]
+        preview = act("inspect")["changes"]
+        assert [(c["kind"],c["text"]) for c in preview] == [
+            ("SYSTEM.md","Personal rules\r\n"), ("AGENTS.md","Project rules\n"), ("Skill","Review skill\n")]
+        act("back")
+        personal.unlink()
+        agents.unlink()
         server.hold_tool = True
         server.started = threading.Event()
         server.release = threading.Event()
@@ -136,6 +148,9 @@ def exercise(home, config, server):
         more = poll(epoch=state["epoch"], row=state["row"], offset=state["offset"],
                     stream=state["stream"], positions=[state["preview"][0]["offset"]])
         assert not more["preview"][0]["text"]
+        assert "Shell auto" in act("send", text="/approve off")["status"]
+        assert "Shell auto" not in act("send", text="/approve")["status"]
+        assert len(server.requests) == 1
         server.hold_tool = False
         server.release.set()
         wait(b"Y approve")
@@ -143,7 +158,10 @@ def exercise(home, config, server):
         assert pending["view"] == "approval"
         assert pending["changes"][pending["approvalRow"]]["text"] == "TOOL  shell  echo denied-output"
         assert "error" in request(dict(op="approve", ticket=state["ticket"]))
-        assert "error" in request(dict(op="send", ticket=pending["ticket"], text="/approve off"))
+        changed = act("send", text="/approve off")
+        assert changed["approvalRow"] == pending["approvalRow"] and "Shell auto" in changed["status"]
+        assert act("send", text="/approve on")["approvalRow"] == pending["approvalRow"]
+        assert "error" in request(dict(op="send", ticket=poll()["ticket"], text="unexpected"))
         state = act("deny", reason="use the other command")
         assert state["changes"][state["approvalRow"]]["text"] == "TOOL  shell  echo model-output"
         assert "error" in request(dict(op="approve", ticket=pending["ticket"]))
@@ -156,7 +174,7 @@ def exercise(home, config, server):
             {"role":"tool","tool_call_id":"call_1","content":"OK shell exit=0\nmodel-output\n"}]
         assert not state["busy"] and "model-output" in text(state)
         assert any(c["kind"] == "Thinking" and c["text"] == "checking" for c in state["changes"])
-        assert server.requests[0]["messages"] == [
+        assert server.requests[0]["messages"] == prefix + [
             {"role":"system", "content":"Review skill\n"}, {"role":"user", "content":"hello from phone"}]
         assert json.loads(text(act("inspect"))) == server.requests[-1]
         act("back")
@@ -165,10 +183,13 @@ def exercise(home, config, server):
         state = idle()
         wait(b"A accept")
         assert state["view"] == "compact" and state["canAccept"] and "candidate" in text(state)
+        assert "Shell auto" in act("send", text="/approve off")["status"]
+        assert "Shell auto" not in act("send", text="/approve on")["status"]
         act("retry", text="Keep the build command")
         assert "accepted" in text(idle())
         wait(b"A accept")
         assert server.requests[-1]["messages"][-1]["content"] == "fixture summary\n\nKeep the build command"
+        assert all(request["messages"][:2] == prefix for request in server.requests)
         assert act("accept")["view"] == "chat"
         wait(b"Compaction applied")
         state = act("send", text="/new")
@@ -189,10 +210,49 @@ def exercise(home, config, server):
         assert len(logs) == 1 and b"from-desktop" not in logs[0].read_bytes()
         act("send", text="!sleep 10")
         wait(b"sleep 10")
+        assert "Shell auto" in act("send", text="/approve off")["status"]
         act("cancel")
         wait(b"Cancelled")
-        # Bounded deltas must reconstruct multibyte characters across page breaks.
+        server.started = threading.Event()
+        server.release = threading.Event()
+        server.hold_thinking = True
+        act("send", text="first request")
+        assert server.started.wait(3)
+        waiting = act("send", text="phone follow-up")
+        assert waiting["queue"] == [{"kind":"Queued", "append":False, "text":"phone follow-up"}]
+        assert not any(c["kind"] == "Queued" for c in waiting["changes"])
+        cursor = dict(epoch=waiting["epoch"], row=waiting["row"], offset=waiting["offset"],
+                      queueTicket=waiting["ticket"], queueRow=waiting["queueRow"], queueOffset=waiting["queueOffset"])
+        delta = poll(**cursor)
+        assert not delta["queue"] and not delta["queueReset"] and not delta["changes"]
+        os.write(fd, b"\033[A\001updated from terminal")
+        wait(b"updated from terminal")
+        assert poll()["queueEditing"]
+        os.write(fd, b"\r")
+        wait(b"Up to edit")
+        updated = poll(**cursor)
+        assert updated["queueReset"] and updated["queue"][0]["text"] == "updated from terminal"
+        assert not updated["changes"] and not updated["reset"] and not updated["queueEditing"]
+        # A long second entry has its own bounded cursor, independent of chat.
         note = "x" * 131071 + "\u2603" + "end"
+        first = act("send", text=note)
+        assert first["more"] and len(first["queue"]) == 2
+        page = poll(epoch=first["epoch"], row=first["row"], offset=first["offset"],
+                    queueTicket=first["ticket"], queueRow=first["queueRow"], queueOffset=first["queueOffset"])
+        assert page["queue"][0]["append"] and not page["changes"] and not page["more"]
+        assert first["queue"][1]["text"] + page["queue"][0]["text"] == note
+        wait(b"Queued (2)")
+        os.write(fd, b"\033[A\001\177\r")
+        wait(b"Up to edit")
+        assert len(poll()["queue"]) == 1
+        server.hold_thinking = False
+        server.release.set()
+        sent = idle()
+        assert not sent["queue"]
+        assert [item["text"] for item in sent["changes"] if item["kind"] == "SentFromQueue"] == ["updated from terminal"]
+        assert server.requests[-1]["messages"][-1] == {"role":"user","content":"updated from terminal"}
+        assert server.requests[-1]["messages"][:2] == prefix
+        # Bounded deltas must reconstruct multibyte characters across page breaks.
         act("send", text="/new")
         first = act("send", text="/mark " + note)
         assert first["more"]

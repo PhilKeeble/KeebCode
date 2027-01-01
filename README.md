@@ -26,6 +26,8 @@ docker image inspect keebcode:dev --format '{{.Id}}'
 
 Rebuild explicitly after source changes. The launcher uses an existing local `keebcode:dev` image and builds it only if absent. Save and load that image for offline VMs. The executable links to libraries inside the image; the image is the complete Linux deliverable.
 
+If startup reports `Unknown tool read_skill` after a source update, run `docker compose build keebcode` in this repository on the host, then relaunch. Building `bin/keebcode` inside an existing container leaves the launcher’s image unchanged.
+
 The image contains the final executable at `/opt/keebcode/bin/keebcode`. Docker builds keep CMake intermediates in a build cache. The Linux executable stays inside the image; Docker does not write `bin/keebcode` into this Windows checkout.
 
 ## Host interfaces
@@ -36,7 +38,7 @@ The outbound HTTP contract handles HTTP and HTTPS, request headers, streaming re
 
 ## Native Windows
 
-From a trusted project folder, run `C:\Tools\KeebCode\keebcode.ps1 --windows`. The launcher calls [build-windows.ps1](scripts/build-windows.ps1) to compile only KeebCode with Visual Studio's MSVC, CMake and Ninja. CMake intermediates stay under `.build/windows`; the executable is `bin/keebcode.exe`. Routine launches disable CTest and do not search for Python; the separate offline Windows tests use Python for their local HTTP fixture. On every native launch, the launcher replaces `%USERPROFILE%\.keebcode\config\models.toml` and `settings.toml` and mirrors this repository's `.keebcode/skills`, removing native skill files absent here. It copies missing history without replacing existing records. `--windows --version`, `--windows --probe` and `--windows --remote` are available. A native launch has no Docker isolation, and Execute uses noninteractive PowerShell for shell calls. Windows outbound HTTP and HTTPS use WinHTTP; the remote listener uses Winsock.
+From a trusted project folder, run `C:\Tools\KeebCode\keebcode.ps1 --windows`. The launcher calls [build-windows.ps1](scripts/build-windows.ps1) to compile only KeebCode with Visual Studio's MSVC, CMake and Ninja. CMake intermediates stay under `.build/windows`; the executable is `bin/keebcode.exe`. Routine launches disable CTest and do not search for Python; the separate offline Windows tests use Python for their local HTTP fixture. On every native launch, the launcher replaces `%USERPROFILE%\.keebcode\config\models.toml`, `settings.toml` and `SYSTEM.md` from this repository. If the optional `SYSTEM.md` is absent here, the launcher removes its native copy. It mirrors the repository's `.keebcode/skills`, removing native skill files absent here. It copies missing history without replacing existing records. `--windows --version`, `--windows --probe` and `--windows --remote` are available. A native launch has no Docker isolation, and Execute uses noninteractive PowerShell for shell calls. Windows outbound HTTP and HTTPS use WinHTTP; the remote listener uses Winsock.
 
 MinGW-w64 remains in the Docker image for cross compiling Windows-targeted projects. It is not the compiler for the native KeebCode build. macOS support is planned.
 
@@ -63,21 +65,38 @@ From the project directory, run `C:\Tools\KeebCode\keebcode.ps1 --remote`. Open 
 
 **Anyone who can reach the address can read the unredacted session, browse project history and run shell commands.** HTTP is unencrypted and has no login. Use only on a trusted network. The Host and Origin checks restrict browser requests and provide no authentication. Keep port 8081 off the public internet. Ordinary launches publish no port.
 
-The phone and terminal share one controller. You can send, queue, stop, change mode or thinking, choose models and skills, inspect requests, browse and resume sessions, and run commands. Scroll and unsent drafts are local to each screen. Finish or clear a terminal draft before submitting from the phone. A submitted `!` command and its output appear on both screens and stay out of model requests and history.
+The phone and terminal share one controller. You can send, queue, stop, change mode or thinking, choose models and skills, inspect requests, browse and resume sessions, and run commands. Scroll and unsent drafts are local to each screen. Finish or clear a terminal draft before sending chat from the phone. You can still change shell approval from either screen. A submitted `!` command and its output appear on both screens and stay out of model requests and history.
 
 Type `/remote` in the TUI to stop the listener and close clients, or use Disconnect on the phone. The TUI can turn access back on with `/remote`. Docker keeps the port mapping until the container exits. An open browser tab can reconnect when access returns. Close remote tabs when finished. A normal launch requires restarting with `--remote` to publish the port.
 
-## Workspace instructions
+## Personal and workspace instructions
 
-KeebCode reads `AGENTS.md` from the workspace root at startup and on `/new`. Every chat, tool continuation and compaction request starts with that entire file as one system message. Nested files are ignored. An absent or empty file adds nothing. Use a regular UTF-8 file. A read error stops startup or leaves the current session intact on `/new`.
+Put your personal system prompt in [`.keebcode/config/SYSTEM.md`](.keebcode/config/SYSTEM.md) in this repository. It starts empty. Use the workspace root’s `AGENTS.md` for project instructions. KeebCode ignores nested instructions and workspace copies of `SYSTEM.md`.
 
-The TUI shows the estimated cost. Press F2 before sending to inspect the snapshot, or afterwards to see it in the latest request. The full text counts against the model window and has no separate size cap. Changes on disk, `/reload`, model switches and compaction leave the snapshot intact. History records it once. Resuming restores the saved version even if the file has since changed or disappeared.
+At startup and on `/new`, KeebCode reads both files as UTF-8. Each nonempty file becomes a separate, verbatim system message. The order is `SYSTEM.md`, `AGENTS.md`, then selected skills. This order applies to chat, tool continuations, retries and compaction. An absent or zero-byte file adds no message and costs zero tokens. A read error stops startup or leaves the current session intact on `/new`.
+
+The TUI shows each file’s estimated cost at startup and in `/context`. Press F2 to inspect the snapshots before sending or to see the latest request afterwards. The full text counts against the model window. KeebCode preserves it through `/reload`, model switches and compaction. Local history stores the snapshots once and restores them on resume, even if the files change or disappear. Use `/new` to pick up edits.
 
 ## Skills
 
 Save each skill as a nonempty UTF-8 Markdown file, for example `.keebcode/skills/Review.md` in this repository. The repository's skills are mirrored into native Windows on every launch. Type `/skill`, press Enter, select with the arrow keys and press Enter again. The draft shows `[Review]`. Type your prompt and send. Repeat the picker to attach another skill or toggle a staged one off. Backspace at the beginning of an empty draft removes the last staged skill. F2 previews the staged text and token estimates.
 
-Submitting activates each selected snapshot as a separate verbatim system message, after any root instructions and before the conversation. Names and brackets are local. The skill remains active through tool calls, model changes, compaction and history resume. Editing or deleting its file does not change a saved snapshot. Use `/new` for a clean session. No skills load automatically.
+Submitting activates each selected snapshot as a separate verbatim system message, after any personal and workspace instructions and before the conversation. Names and brackets are local. The skill remains active through tool calls, model changes, compaction and history resume. Editing or deleting its file does not change a saved snapshot. Use `/new` for a clean session.
+
+For automatic discovery, start each file with a short metadata block. For example, `Review.md` could begin with the following lines.
+
+```markdown
+---
+name: Review
+description: Check a change for regressions and missing tests.
+---
+```
+
+With `read_skill` enabled, KeebCode scans the leading metadata at startup, `/new`, `/reload` and resume. The name must match the filename stem. Keep the description on one line. The 16 KiB metadata budget applies only to the header. Files without valid headers remain available through the manual picker.
+
+Ordinary requests include a sorted catalogue of names and descriptions after any selected skills. Use `/context` to see its estimated cost. Summary requests omit the catalogue and tool definitions. F2 in history shows the catalogue originally sent, even after edits.
+
+The model can fetch the full current file by name. KeebCode returns it verbatim, including the header, in a single tool result. The usual tool byte limits and pagination do not apply. The file still takes space in the model window. If it cannot fit, KeebCode can compact older material or pause with the complete result retained locally. A larger model window may be necessary. A later summary can replace older tool exchanges. Use `/skill` to keep a snapshot active through compaction.
 
 ## Profiles and settings
 
@@ -103,7 +122,7 @@ The `glimmer` profile uses [Meta’s recommended Glimmer 1.5 settings](https://d
 
 The `nemochonk` profile selects the loaded `mistral-nemochonk` model on NInfer-all. It sends top-level `reasoning_effort = "max"` and `preserve_thinking = true`, plus [Mistral's recommended sampling](https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview): `temperature = 1.0`, `top_p = 1.0`, `min_p = 0.005`. Mistral gives no `top_k` recommendation, so that field is omitted. The reply cap remains with the server. The server's Mistral v15 template accepts low, high and max, renders separate system messages and tool exchanges, and retains reasoning from completed assistant replies when `preserve_thinking` is true. Retained reasoning increases context use on later requests by its actual token count. The native Windows launcher copies this repository's model profiles on every launch.
 
-KeebCode offers its usual seven function schemas to NemoChonk in Execute and validates returned arguments before dispatch. The hosted model's advertised startup arguments did not include `--structured-output`, and KeebCode does not send `function.strict = true`. [NInfer-all's structured-output documentation](https://iamwavecut.github.io/ninfer-all/docs/structured-output.html) says strict tools constrain arguments to their JSON schemas when the server starts with that flag; without it, `strict: true` is advisory. The server template rendered all seven definitions, a two-call batch and both results in a non-generating check. Constrained final JSON responses are a separate `response_format` feature and are not used for ordinary KeebCode chat.
+KeebCode offers nine default function schemas to NemoChonk in Execute and validates returned arguments before dispatch. The hosted model's advertised startup arguments did not include `--structured-output`, and KeebCode does not send `function.strict = true`. [NInfer-all's structured-output documentation](https://iamwavecut.github.io/ninfer-all/docs/structured-output.html) says strict tools constrain arguments to their JSON schemas when the server starts with that flag; without it, `strict: true` is advisory. An earlier check of the server template rendered seven definitions, a two-call batch and both results without generation. Constrained final JSON responses are a separate `response_format` feature and are not used for ordinary KeebCode chat.
 
 Both Qwen profiles start at `xhigh` with `temperature = 0.7`. Tab selects a level via `chat_template_kwargs`. [Strata's Flash Next template](https://github.com/Niko1221/Strata/blob/main/terminal/serve/chat_template.jinja) maps high to xhigh. [Qwen4](https://github.com/Niko1221/Strata/blob/main/terminal/serve/qwen4_dialect.py) has a distinct high level.
 
@@ -113,7 +132,7 @@ History is on by default. Under `[history]`, set `enabled = false` to disable re
 
 Open `/history`, select a session with Up/Down and press Enter to view it. Scroll as in chat. Left/Right choose a request and F2 shows its exact JSON body, including historical tools and settings. Esc goes back. Press R from the list or transcript to continue in the original file. Browsing and resuming send no requests and rerun no actions.
 
-Resume restores the original task, workspace instructions, activated skills, pins, accepted summaries, user messages, queued messages, exposed reasoning and every recorded tool call with its result, including cancellation. The configured profile must still match the saved model and endpoint. The next message uses the currently enabled tool definitions. Partial replies, incomplete calls, marks and display diffs stay out of model context. A call that lost its result may have changed files. Inspect the workspace before continuing after a crash. Resume restores the conversation only. A new container has its own processes and temporary files.
+Resume restores the original task, personal and workspace instructions, activated skills, pins, accepted summaries, user messages, queued messages, exposed reasoning and every recorded tool call with its result, including cancellation. The configured profile must still match the saved model and endpoint. The next message uses the currently enabled tool definitions. Partial replies, incomplete calls, marks and display diffs stay out of model context. A call that lost its result may have changed files. Inspect the workspace before continuing after a crash. Resume restores the conversation only. A new container has its own processes and temporary files.
 
 For evaluation, each record has a sequence ID, UTC timestamp, turn and request number. Request events reference a saved options record and the preceding transcript instead of duplicating the context. Request endings include usage and estimate flags, latency to first output (including streamed tool calls) and first answer text in milliseconds (-1 if absent), total duration and finish reason. Tool results include status and duration.
 
@@ -152,20 +171,20 @@ Type `/zword` to start its MCP server and make its compact 22-tool catalog avail
 | Shift+Tab | Switch between Execute and Plan while idle |
 | F2 | Toggle the latest outgoing request |
 | / | Show local commands. Keep typing to filter them |
-| Up / Down | Move one visible row in the prompt, or navigate an open suggestion menu |
+| Up / Down | Move through visible prompt lines or an open menu. Up on the first line enters the queue |
 | Right | Complete the selected suggestion at the end of the input |
 | Left drag | Select text in the transcript, inspector, history or input |
 | Ctrl+A | Select the entire draft, including lines outside the prompt viewport |
 | Backspace / Delete | Clear a selected draft, or remove one character |
 | Ctrl+C or right-click | Copy the highlighted text and clear the selection |
 | Ctrl+V | Paste through the terminal into the draft |
-| Esc | Clear the selection, close inspection, dismiss suggestions or cancel generation |
+| Esc | Clear the selection, close inspection, dismiss suggestions, discard a queue edit or cancel generation |
 | Mouse wheel / PageUp / PageDown | Scroll through the transcript or inspector |
 | Right-hand scrollbar | Drag the lavender handle or click the track to jump. Return to the bottom to follow live output |
 | End | Return to live output |
 | /models | Open the profile picker. Up/Down moves, Enter selects and Esc cancels. Active context is retained. |
 | /zword | Start or stop the Zword MCP tools for this session |
-| /approve | Toggle shell approval while idle. Use `/approve on` or `/approve off` to set it explicitly |
+| /approve | Toggle shell review at any time, including during a turn. Use `/approve on` or `/approve off` to set it explicitly |
 | /reload, /context, /new | Reload TOML, show usage or start a separate session |
 | /history | View the current project's sessions and resume one |
 | /mark TEXT | Add an amber local annotation, even while streaming |
@@ -189,7 +208,11 @@ The PowerShell launcher requests Win32 input mode for interactive Windows Termin
 
 ## Queued messages and loop protection
 
-Press Enter with a new message while the model is working to queue it without interrupting. KeebCode lets the current turn finish, then joins queued messages in order with a blank line between them and sends the result as one user message. The transcript labels each submission **You  /  Queued**. Esc cancels active work; completed file changes remain on disk. If messages are queued, KeebCode sends them after cancellation as the next turn.
+Press Enter during an active turn to queue a follow-up. The amber **Queued** area stays above the message box on the terminal and phone while thinking and replies continue uninterrupted. The terminal shows an ellipsis for long previews. The full text is available when editing.
+
+In the terminal, press **Up** on the first line of the prompt to edit the newest queued message. Up and Down move through wrapped lines and between unchanged messages. Down past the newest one returns to your draft. Once you make a change, press **Enter** to save or **Esc** to discard the change. To remove a message, clear it with Ctrl+A and Backspace, then press Enter. Your draft and cursor position are preserved.
+
+Delivery waits while you edit. If the turn finishes during the edit, leaving the editor releases the queue, including the original text if you pressed Esc. When the next request starts, **You / Sent from queue** appears once in pink with the saved messages in order, separated by a blank line. If the request cannot fit, the messages stay queued. Outside the editor, Esc cancels active work and leaves completed file changes in place. Queued messages can still start the next turn after cancellation.
 
 After a manual interruption, KeebCode replays all exposed reasoning from the unfinished generation as an assistant message with empty content and its original `reasoning_content`, followed by your next message. Incomplete answer text and tool-call fragments stay local. If the full context cannot fit, the next message is held without truncation. Automatic loop interruptions omit only the looped generation's reasoning from model context.
 
@@ -197,16 +220,16 @@ The harness watches for repeated reasoning within a stream and across requests, 
 
 ## Tools and commands
 
-**Execute** is the startup mode and allows tools enabled in [settings.toml](.keebcode/config/settings.toml), except `shell` while Zword is connected. **Plan** limits workspace tools to enabled members of `read`, `search`, `find`, `list` and `ask_user`. It rejects `shell`, `write` and `edit` even if the model requests them. Switching keeps the conversation, including prior tool exchanges, and adds no prompt. Finish or cancel active work and resolve any summary review before switching. The selected mode survives /new, /reload and model changes.
+**Execute** is the startup mode and allows tools enabled in [settings.toml](.keebcode/config/settings.toml), except `shell` while Zword is connected. **Plan** limits workspace tools to enabled members of `read`, `read_skill`, `search`, `find`, `list` and `ask_user`. It rejects `shell`, `write` and `edit` even if the model requests them. Switching keeps the conversation, including prior tool exchanges, and adds no prompt. Finish or cancel active work and resolve any summary review before switching. The selected mode survives /new, /reload and model changes.
 
-The repository settings enable eight tools. For text-only chat, set `enabled = []` under `[tools]`. Use /reload to apply changes.
+The repository settings enable nine tools. For text-only chat, set `enabled = []` under `[tools]`. Use /reload to apply changes.
 
-**Shell approval starts on** at launch, on `/new` and when resuming another conversation. Use `/approve` between turns to toggle it. With approval off, the footer shows **Shell auto** and model shell calls run immediately. This switch affects only the model's `shell` tool.
+**Shell approval starts on** at launch, on `/new` and when resuming another conversation. Use `/approve`, `/approve on` or `/approve off` even during streaming, tool execution or review. The setting changes immediately for upcoming model shell calls, including later calls in the same batch. A command already awaiting a decision still needs one. A running command continues. With approval off, the footer shows **Shell auto**. This local control never enters the message queue or model input. Text typed into a denial reason or summary guidance remains part of that field.
 
 KeebCode shows the complete command and any timeout before each decision. Long commands wrap. Use the wheel or Page Up and Page Down to read them. Home returns to the command's start. Your unsent chat draft is set aside during review.
 
 * Press **Y**, then **Enter** to run this call once. The timeout starts when the command runs.
-* Press **N**, optionally type a reason, then **Enter** to deny this call. The model receives the denial and any reason as that call's tool result. The next call in the batch proceeds normally, with a fresh decision for each shell command.
+* Press **N**, optionally type a reason, then **Enter** to deny this call. The model receives the denial and any reason as that call's tool result. The next call in the batch proceeds normally, with a fresh decision if approval is on.
 * **Esc** backs out of a choice. At the initial prompt it cancels the turn.
 
 On the phone, review the highlighted command and tap **Approve once** or **Deny**. Enter an optional denial reason before tapping **Deny**. Either screen can decide for the current call.
@@ -216,6 +239,7 @@ On the phone, review the highlighted command and tap **Approve once** or **Deny*
 | Tool | Behavior |
 | --- | --- |
 | read | UTF-8 text by path. Use `start` for the first line (1-based) and `lines` for the count. For a PARTIAL page, pass `next_byte_offset` back as `byte_offset` (zero-based) to continue. |
+| read_skill | Read a listed skill by exact `name` in Plan or Execute. Returns the whole UTF-8 file in one result. |
 | write | Create a file and missing parent directories, or overwrite an existing text file. |
 | edit | Replace one unique exact string in the current file. An empty replacement deletes that text. |
 | search | Literal single-line text with absolute file paths, line numbers and nearby lines. Reports skipped binary files and files over 16 MiB. |
@@ -242,7 +266,7 @@ The shell result reports the launcher’s exit status. KeebCode tracks surviving
 
 Esc or a foreground timeout stops that call and its descendants. Previously launched jobs keep running across calls, mode switches and /new. A job started in Execute can still modify files while you are in Plan. Use `!kill PID` to stop an individual process. Quitting stops remaining jobs. History never restarts them. Local ! activity stays out of history.
 
-Tool results share remaining context with the next reply. The default byte ceiling per result is the smaller of max_result_bytes and one eighth of the numeric token window, with a 512-byte minimum and further reductions near the limit. This allows roughly 4 KiB at 32k, 25,000 bytes at 200k and 128 KiB at 1,048,576. Actual token counts vary. Set search_context for surrounding lines (default 3). Tool rounds have no fixed limit. Repeated failures can keep using tokens and running commands until the model finishes, a request fails, the context fills or you cancel with Esc. The next inference includes the visible assistant text, calls and matching results. F2 shows the latest request.
+Tool results share remaining context with the next reply. For tools other than `read_skill`, the default byte ceiling per result is the smaller of max_result_bytes and one eighth of the numeric token window, with a 512-byte minimum and further reductions near the limit. This allows roughly 4 KiB at 32k, 25,000 bytes at 200k and 128 KiB at 1,048,576. Actual token counts vary. Set search_context for surrounding lines (default 3). Tool rounds have no fixed limit. Repeated failures can keep using tokens and running commands until the model finishes, a request fails, the context fills or you cancel with Esc. The next inference includes the visible assistant text, calls and matching results. F2 shows the latest request.
 
 ## Compaction
 
@@ -268,7 +292,7 @@ keep_recent_percent = 30
 preview_autocompact = false
 ```
 
-The trigger uses the model window. On Glimmer it starts at 332,698 tokens. The recent percentage uses **current context usage**. With 100,000 tokens in use, up to 30,000 are kept from the recent conversation. KeebCode keeps whole turns where they fit. During a long single task, it can summarize older tool exchanges within the same turn and keep the newest complete exchanges. A single exchange larger than the allowance is summarized as a unit. The original task, root AGENTS.md, active skills and pins stay verbatim independently of this allowance. A resumed tool request orders them as AGENTS.md, skills, original task, pins, summary and recent conversation, ending with the latest tool result.
+The trigger uses the model window. On Glimmer it starts at 296,400 tokens. The recent percentage uses **current context usage**. With 100,000 tokens in use, up to 30,000 are kept from the recent conversation. KeebCode keeps whole turns where they fit. During a long single task, it can summarize older tool exchanges within the same turn and keep the newest complete exchanges. A single exchange larger than the allowance is summarized as a unit. The original task, `SYSTEM.md`, root `AGENTS.md`, active skills and pins stay verbatim independently of this allowance. A resumed tool request orders them as `SYSTEM.md`, `AGENTS.md`, skills, the skill catalog, original task, pins, summary and recent conversation, ending with the latest tool result.
 
 Set `automatic = false` for manual compaction only. Set `preview_autocompact = true` to review an automatic summary before it applies. Manual compaction always requires review. With history enabled, requests, summaries, usage and decisions are logged either way.
 

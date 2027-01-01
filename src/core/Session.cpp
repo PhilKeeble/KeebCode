@@ -53,9 +53,12 @@ void ToolPreview::append(std::string_view name_part, std::string_view arguments)
     }
 }
 
-Session::Session(std::string instructions) : instructions_(std::move(instructions)) {
-    if (!instructions_.empty())
-        notice("Loaded AGENTS.md as system (~" + std::to_string(message_tokens(instructions_)) +
+Session::Session(std::string personal, std::string workspace) {
+    // The live session and replay share the same protected message order.
+    if (!personal.empty()) instructions_.push_back({"SYSTEM.md", std::move(personal)});
+    if (!workspace.empty()) instructions_.push_back({"AGENTS.md", std::move(workspace)});
+    for (const auto& file : instructions_)
+        notice("Loaded " + file.name + " as system (~" + std::to_string(message_tokens(file.text)) +
                " tokens). F2 to inspect.");
 }
 
@@ -64,12 +67,12 @@ void Session::activate(Skill skill) {
     skills_.push_back(std::move(skill));
 }
 
-void Session::begin(std::string user) {
+void Session::begin(std::string user, bool from_queue) {
     pending_ = {user, {}};
     pending_active_ = true;
     if (!new_tags_.empty()) user.insert(0, new_tags_);
     new_tags_.clear();
-    notice(std::move(user), Kind::User);
+    notice(std::move(user), from_queue ? Kind::SentFromQueue : Kind::User);
 }
 
 void Session::begin_continuation() {

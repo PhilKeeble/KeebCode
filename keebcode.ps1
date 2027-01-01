@@ -33,15 +33,21 @@ if ($mode -eq 'windows') {
     $destination = Join-Path $env:USERPROFILE '.keebcode'
     $nativeConfig = Join-Path $destination 'config'
     New-Item -ItemType Directory -Path $nativeConfig -Force | Out-Null
-    foreach ($file in 'models.toml', 'settings.toml') {
+    foreach ($file in 'models.toml', 'settings.toml', 'SYSTEM.md') {
         $from = Join-Path $config $file
         $target = Join-Path $nativeConfig $file
-        if ((Get-Item -LiteralPath $from).Attributes -band [IO.FileAttributes]::ReparsePoint) {
-            throw "Cannot copy linked config item: $from"
-        }
         if ((Test-Path -LiteralPath $target) -and
             ((Get-Item -LiteralPath $target -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
             throw "Cannot replace linked config item: $target"
+        }
+        if ($file -eq 'SYSTEM.md' -and -not (Test-Path -LiteralPath $from)) {
+            # An absent optional prompt must not leave a previous launch's prompt active.
+            if (Test-Path -LiteralPath $target -PathType Leaf) { Remove-Item -LiteralPath $target -Force }
+            continue
+        }
+        if (-not (Test-Path -LiteralPath $from -PathType Leaf) -or
+            ((Get-Item -LiteralPath $from -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw "Expected a regular config file: $from"
         }
         Copy-Item -LiteralPath $from -Destination $target -Force
     }

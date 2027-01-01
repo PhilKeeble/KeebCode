@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import shutil
 import termios
+import threading
 import time
 
 
@@ -28,7 +29,8 @@ def exercise_approvals(server, home, terminal):
     server.script = [
         (batch, 300, 20, 3, "tool_calls"),
         ("Batch finished", 850, 10, 3, "stop"),
-        ([("shell", {"command": "touch auto"})], 950, 10, 3, "tool_calls"),
+        ([("shell", {"command": "touch auto; while [ ! -e release ]; do sleep 0.02; done"}),
+          ("shell", {"command": "touch denied"})], 950, 10, 3, "tool_calls"),
         ("Automatic run finished", 1100, 10, 3, "stop"),
         ([("shell", {"command": "touch cancelled"}),
           ("shell", {"command": "touch skipped"})], 1200, 10, 3, "tool_calls"),
@@ -101,16 +103,34 @@ def exercise_approvals(server, home, terminal):
         read = continuation["messages"][-1]
         assert read["tool_call_id"] == "call_3" and "once" in read["content"]
         assert continuation == {**first, "messages": messages + [read]}
-        keys(b"\001/approve\r")
-        wait(b"Shell approval off")
-        keys(b"run automatically\r")
-        assert b"Y approve" not in wait(b"Automatic run finished")
-        assert (work / "auto").exists()
-        assert first["tools"] == server.requests[-1]["tools"]
+        termios.tcsetwinsize(master, (32, 130))
+        server.started = threading.Event()
+        server.release = threading.Event()
+        server.hold_tool = True
+        keys(b"\001run automatically\r")
+        assert server.started.wait(3)
         keys(b"/approve\r")
+        wait(b"Shell auto")
+        assert len(server.requests) == 3
+        server.hold_tool = False
+        server.release.set()
+        assert b"Y approve" not in wait(b"TOOL  shell  touch auto")
+        keys(b"/approve on\r")
         wait(b"Shell approval on")
+        (work / "release").touch()
+        wait(b"Y approve")
+        keys(b"n\r")
+        wait(b"Automatic run finished")
+        assert (work / "auto").exists()
+        absent()
+        assert first["tools"] == server.requests[-1]["tools"]
+        assert server.requests[-1]["messages"][-4] == {"role": "user", "content": "run automatically"}
+        assert server.requests[-1]["messages"][-1]["content"] == denied
         keys(b"cancel review\r")
         wait(b"Y approve")
+        keys(b"/approve off\r")
+        wait(b"Shell auto")
+        absent()
         keys(b"\033[27u")
         wait(b"Context retained")
         absent()
@@ -120,6 +140,7 @@ def exercise_approvals(server, home, terminal):
     log, = (root / ".keebcode/history").glob("*.jsonl")
     events = [json.loads(line) for line in log.read_bytes().splitlines()]
     results = [event for event in events if event["type"] == "tool_result"]
+    assert not any(event["type"] == "queued" for event in events)
     assert not results[0]["cancelled"] and not results[0]["success"] and results[0]["duration_ms"] == 0
     assert results[0]["text"] == messages[2]["content"] and results[-1]["cancelled"]
     assert len(server.requests) == 5

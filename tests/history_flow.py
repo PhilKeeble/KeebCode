@@ -20,15 +20,21 @@ def exercise_history(server, terminal):
         work = root / "work"
         (work / "nested").mkdir(parents=True)
         (work / "nested/AGENTS.md").write_text("ignore nested instructions")
+        (work / "SYSTEM.md").write_text("ignore workspace SYSTEM.md")
+        personal = config / "config/SYSTEM.md"
+        original_prompt = "  Personal prompt ☃  \r\nLast line\n"
+        personal.write_bytes(original_prompt.encode())
+        prompt_cost = (len(original_prompt.encode()) + 3) // 4 + 4
         agents = work / "AGENTS.md"
         original_rules = "Root instructions  \r\nLine two\n"
         system = {"role": "system", "content": original_rules}
         agents.write_bytes(original_rules.encode())
         skills = config / "skills"
         skills.mkdir()
-        prefix = [system, {"role":"system","content":"Bravo skill  \r\n"},
+        prefix = [{"role":"system","content":original_prompt}, system,
+                  {"role":"system","content":"Bravo skill  \r\n"},
                   {"role":"system","content":"Alpha skill\n"}]
-        for name, item in zip(["Bravo", "Alpha"], prefix[1:]):
+        for name, item in zip(["Bravo", "Alpha"], prefix[2:]):
             (skills / (name + ".md")).write_bytes(item["content"].encode())
         settings = config / "config" / "settings.toml"
         settings.write_text(
@@ -61,13 +67,20 @@ def exercise_history(server, terminal):
             assert child.wait(timeout=3) == 0
 
         with terminal(home, 145) as (master, child, wait_for, startup):
+            assert f"Loaded SYSTEM.md as system (~{prompt_cost} tokens)".encode() in startup
             assert b"Loaded AGENTS.md as system (~12 tokens)" in startup
-            assert b"Context ~12/32768" in startup
+            assert b"Tools Loaded - [read], [shell], [edit]" in startup
+            assert b"Skills Loaded - none" in startup
+            assert f"Context ~{prompt_cost + 12}/32768".encode() in startup
             agents.write_text("Replacement rules")
+            personal.write_text("Replacement prompt")
             os.write(master, b"\033OQ")
-            wait_for(b"Root instructions")
+            initial = wait_for(b"Root instructions")
+            assert initial.index(b"Personal prompt") < initial.index(b"Root instructions")
             os.write(master, b"\033[27u")
             wait_for(b"Loaded AGENTS.md")
+            submit("/context")
+            wait_for(f"SYSTEM.md ~{prompt_cost} tokens. AGENTS.md ~12 tokens.".encode())
             submit("!echo only-local")
             wait_for(b"OK shell exit=0")
             assert not history.exists()
@@ -117,7 +130,8 @@ def exercise_history(server, terminal):
             submit("unfinished question")
             wait_for(b"Context retained.")
             submit("/new")
-            assert b"Loaded AGENTS.md" in wait_for(b"Sent 0   Received 0   Context ~9/32768")
+            fresh = wait_for(b"Sent 0   Received 0   Context ~18/32768")
+            assert b"Loaded SYSTEM.md" in fresh and b"Loaded AGENTS.md" in fresh
             saved_wire = server.wire.copy()
             task = {"role": "user", "content": "original secret=123"}
             pin = {"role": "user", "content": "retain me"}
@@ -126,9 +140,10 @@ def exercise_history(server, terminal):
                 messages = request["messages"]
                 assert [m for m in messages if m["role"] == "system"] == prefix
                 if i >= 2:
-                    assert messages[:5] == prefix + [task, pin]
+                    assert messages[:len(prefix)+2] == prefix + [task, pin]
             assert server.requests[4]["messages"][-1]["content"] == "fixture summary"
-            assert server.requests[5]["messages"][5] == {"role": "assistant", "content": "hand off"}
+            assert "tools" not in server.requests[4]
+            assert server.requests[5]["messages"][len(prefix)+2] == {"role": "assistant", "content": "hand off"}
             submit("/mark separate session")
             wait_for(b"separate session")
             quit_session()
@@ -138,8 +153,12 @@ def exercise_history(server, terminal):
         assert first.count(b"original secret=123") == 1
         assert first.count(b"+++ b/file") == 1 and b"--- a/file" in first
         assert first.count(b"Root instructions") == 1 and b"Replacement rules" not in first
+        assert first.count(b"Personal prompt") == 1 and b"Replacement prompt" not in first
+        assert events(original)[0]["state"]["system_md"] == original_prompt
+        assert events(max(history.glob("*.jsonl")))[0]["state"]["system_md"] == "Replacement prompt"
         assert events(max(history.glob("*.jsonl")))[0]["state"]["agents_md"] == "Replacement rules"
         agents.unlink()
+        personal.unlink()
         log = events(original)
         kinds = [e["type"] for e in log]
         for kind in ("session_start", "pin", "mark", "thinking", "output", "diff", "tool_batch",
@@ -155,7 +174,8 @@ def exercise_history(server, terminal):
 
         # Change current schemas. Each historical F2 body must still match the original wire.
         settings.write_text(settings.read_text().replace('"read","shell","edit"', '"read","edit"'))
-        with terminal(home, 3500, rows=32) as (master, child, wait_for, _):
+        # Keep both instruction notices, /context and the first file diff in view.
+        with terminal(home, 3500, rows=40) as (master, child, wait_for, _):
             submit("/history")
             wait_for(b"Project history")
             os.write(master, b"\033[B\r")
@@ -179,7 +199,7 @@ def exercise_history(server, terminal):
             submit("continue here")
             wait_for(b"Context 607/32768")
             sent = server.requests[-1]
-            assert sent["messages"][:5] == prefix + [task, pin]
+            assert sent["messages"][:len(prefix)+2] == prefix + [task, pin]
             assert sent["chat_template_kwargs"]["reasoning_effort"] == "off"
             assert [t["function"]["name"] for t in sent["tools"]] == ["read"]
             assert sent["messages"] == server.requests[-2]["messages"] + [
@@ -205,20 +225,27 @@ def exercise_history(server, terminal):
 
         # An abrupt stop retains the submitted prompt and exposed reasoning.
         with terminal(home, 120) as (master, child, wait_for, _):
+            existing = set(history.glob("*.jsonl"))
+            server.started.clear()
             server.hold_thinking = True
             server.release.clear()
             submit("power loss")
+            assert server.started.wait(3)
             wait_for(b"checking")
-            interrupted = max(history.glob("*.jsonl"))
+            interrupted, = set(history.glob("*.jsonl")) - existing
             deadline = time.monotonic()+2
             while b'"type":"thinking"' not in interrupted.read_bytes() and time.monotonic() < deadline:
                 time.sleep(0.03)
-            assert events(interrupted)[-1]["type"] == "thinking"
+            partial = events(interrupted)
+            assert partial[-1]["type"] == "thinking", [event["type"] for event in partial]
+            assert "system_md" not in partial[0]["state"]
             child.kill()
             child.wait()
             server.disconnected = True
             server.hold_thinking = False
             server.release.set()
+        # A prompt added later must not leak into a session saved without one.
+        personal.write_text("For new sessions only")
         with terminal(home, 120) as (master, child, wait_for, _):
             submit("/history")
             wait_for(b"Project history")
@@ -231,6 +258,7 @@ def exercise_history(server, terminal):
                 {"role": "assistant", "content": "", "reasoning_content": "checking"},
                 {"role": "user", "content": "fresh"}]
             quit_session()
+        personal.unlink()
         # A second TUI may inspect the live log but cannot append while another owns it.
         with terminal(home, 120) as (master, child, wait_for, _):
             submit("/mark still open")
@@ -294,6 +322,7 @@ def exercise_history(server, terminal):
 
         # A large prefix is never trimmed to make the first request fit.
         agents.write_bytes(b"x" * (32768 * 4))
+        personal.write_bytes(b"")
         count = len(server.requests)
         with terminal(home, 145) as (master, child, wait_for, startup):
             assert b"Context ~32772/32768" in startup
@@ -310,4 +339,25 @@ def exercise_history(server, terminal):
             submit("fresh")
             wait_for(b"Context 71/32768")
             assert server.requests[-1]["messages"] == [{"role": "user", "content": "fresh"}]
+            quit_session()
+
+        personal.write_bytes(b"p" * (32768 * 4))
+        count = len(server.requests)
+        with terminal(home, 145) as (master, child, wait_for, startup):
+            assert b"Context ~32772/32768" in startup
+            submit("draft")
+            wait_for(b"Full SYSTEM.md")
+            personal.write_bytes(b"\xff")
+            submit("\001/new")
+            wait_for(b"Cannot load config/SYSTEM.md")
+            submit("\001still blocked")
+            wait_for(b"Full SYSTEM.md")
+            assert len(server.requests) == count
+            personal.write_bytes(b"only personal\n")
+            submit("\001/new")
+            wait_for(b"Loaded SYSTEM.md")
+            submit("fresh")
+            wait_for(b"Context 71/32768")
+            assert server.requests[-1]["messages"] == [
+                {"role":"system","content":"only personal\n"}, {"role":"user","content":"fresh"}]
             quit_session()

@@ -9,24 +9,44 @@
 
 namespace keeb {
 namespace {
-Session workspace_session() {
-    const std::filesystem::path path = "AGENTS.md";
+std::string bracketed(const std::vector<std::string>& names) {
+    if (names.empty()) return "none";
+    std::string result;
+    for (const auto& name : names) {
+        if (!result.empty()) result += ", ";
+        result += "[" + name + "]";
+    }
+    return result;
+}
+
+std::string read_instructions(const std::filesystem::path& path, const char* source) {
     try {
         const auto file = version(path);
         if (!file) return {};
         if (file->size > std::string{}.max_size()) throw std::length_error("File exceeds addressable memory.");
         auto text = read_bytes(path, *file, 0, static_cast<std::size_t>(file->size));
         validate_utf8(text);
-        return Session(std::move(text));
+        return text;
     } catch (const std::exception& e) {
-        throw std::runtime_error(std::string("Cannot load workspace AGENTS.md. ") + e.what());
+        throw std::runtime_error(std::string("Cannot load ") + source + ". " + e.what());
     }
+}
+
+Session new_session(const std::filesystem::path& directory) {
+    return {read_instructions(directory / "config" / "SYSTEM.md", "config/SYSTEM.md"),
+            read_instructions("AGENTS.md", "workspace AGENTS.md")};
 }
 }
 
 Controller::Controller(std::filesystem::path directory, Settings settings)
     : directory_(std::move(directory)), settings_(std::move(settings)), journal_(directory_),
-      session_(workspace_session()) {
+      session_(new_session(directory_)) {
+    catalog_ = load_catalog(settings_.tools);
+    // First-load visibility only: local transcript, never model context.
+    notice("Tools Loaded - " + bracketed(settings_.tools.enabled));
+    std::vector<std::string> skill_names;
+    for (const auto& entry : catalog_.entries) skill_names.push_back(entry.name);
+    notice("Skills Loaded - " + bracketed(skill_names));
     tokens_.recount(session_.history());
 }
 
@@ -194,7 +214,8 @@ void Controller::command(const std::string& line) {
         browser.items = list_history(journal_.directory(), journal_.prefix());
         browser_ = std::move(browser);
     } else if (line == "/new") {
-        auto next = workspace_session();
+        auto next = new_session(directory_);
+        auto catalog = load_catalog(settings_.tools);
         journal_.close(tokens_.current());
         approvals_enabled_ = true;
         zword_.reset();
@@ -202,13 +223,13 @@ void Controller::command(const std::string& line) {
         initial_notices_.clear();
         schemas_counted_ = false;
         session_ = std::move(next);
+        catalog_ = std::move(catalog);
         staged_.clear();
         tokens_ = {};
         tokens_.recount(session_.history());
         summary_attempted_ = false;
         resume_after_compaction_ = false;
-        queued_messages_.clear();
-        queued_bytes_ = 0;
+        queued_messages_ = {};
         loop_detector_.reset();
         loop_detected_ = loop_interruption_ = tool_loop_persistent_ = loop_recovery_used_ = false;
         request_.clear();
@@ -217,11 +238,13 @@ void Controller::command(const std::string& line) {
         if (updated.history.enabled != settings_.history.enabled &&
             (session_.has_activity() || journal_.active()))
             throw std::runtime_error("Use /new before changing history.enabled.");
-        bool reset = updated.current().model != settings_.current().model ||
+        auto catalog = load_catalog(updated.tools);
+        const bool reset = updated.current().model != settings_.current().model ||
             updated.current().endpoint != settings_.current().endpoint ||
-            updated.tools.enabled != settings_.tools.enabled;
+            updated.tools.enabled != settings_.tools.enabled || catalog.text != catalog_.text;
         if (reset) reset_measurements();
         settings_ = std::move(updated);
+        catalog_ = std::move(catalog);
         journal_.set_interval(settings_.history.flush_interval_ms);
         summary_attempted_ = false;
         record_state(reset);
@@ -230,12 +253,17 @@ void Controller::command(const std::string& line) {
     } else if (line == "/context") {
         const auto history = session_.history();
         const auto paused = history.interrupted();
+        std::string instructions;
+        for (const auto& file : history.instructions)
+            instructions += file.name + " ~" + std::to_string(message_tokens(file.text)) + " tokens. ";
         notice(std::to_string(history.turns.size() - history.summarized - paused) + " complete turns. " +
                         (paused ? "Interrupted turns retained " + std::to_string(paused) + ". " : "") +
                         std::to_string(history.pins.size()) + " pins. " +
                         std::to_string(history.skills.size()) + " active skills. " +
-                        (history.instructions.empty() ? "" : "AGENTS.md ~" +
-                            std::to_string(message_tokens(history.instructions)) + " tokens. ") +
+                        (catalog_.text.empty() ? "" : std::to_string(catalog_.entries.size()) +
+                            " skills available (~" + std::to_string(message_tokens(catalog_.text)) +
+                            " tokens). ") +
+                        instructions +
                         (history.summarized ? "Summary active. " : "") +
                         token_status(tokens_.current(), settings_.current().context, 120));
     } else if (line == "/pin" || line.starts_with("/pin ")) {
@@ -246,10 +274,6 @@ void Controller::command(const std::string& line) {
         check_budget();
     } else if (line == "/compact") {
         compact(false);
-    } else if (line == "/approve" || line == "/approve on" || line == "/approve off") {
-        approvals_enabled_ = line == "/approve" ? !approvals_enabled_ : line == "/approve on";
-        notice(approvals_enabled_ ? "Shell approval on. Review each model shell command."
-                                  : "Shell approval off. Model shell commands run immediately.");
     } else if (line == "/zword") {
         toggle_zword();
     } else if (line == "/help") {
@@ -258,8 +282,17 @@ void Controller::command(const std::string& line) {
 }
 
 bool Controller::send(const std::string& line) {
+    // A setting change never decides a command already under review.
+    if (approval_command(line)) {
+        approvals_enabled_ = line == "/approve" ? !approvals_enabled_ : line == "/approve on";
+        notice(approvals_enabled_ ? "Shell approval on. Review each model shell command."
+                                  : approval_row() ? "Shell approval off for subsequent calls. Decide this command separately."
+                                                   : "Shell approval off. Model shell commands run immediately.");
+        return true;
+    }
     if (review_ || approval_row()) return false;
     if (question_) return answer_question(line);
+    if (queue_edit_) return false;
     if (line == "/inspect") { inspect(); return true; }
     const auto first = line.find_first_not_of(" \t\n\r");
     if (line == "/mark" || line.starts_with("/mark ")) {
@@ -276,13 +309,14 @@ bool Controller::send(const std::string& line) {
         if (busy_) {
             if (line[first] == '/' || line[first] == '!' || (execution_ && !execution_->limit))
                 return false;
-            return queue_message(line);
+            queue_message(line);
+            return true;
         }
         if (line.starts_with('/')) command(line);
         else if (line[first] == '!') local_command(line.substr(first + 1));
         else {
             if (!queued_messages_.empty()) {
-                if (!queue_message(line)) return false;
+                queue_message(line);
                 deliver_queued();
                 return true;
             }

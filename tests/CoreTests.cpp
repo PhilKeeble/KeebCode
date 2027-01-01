@@ -8,10 +8,14 @@
 #include "ui/Transcript.hpp"
 #include "ui/DiffView.hpp"
 #include "tools/Tools.hpp"
+#include "core/Skills.hpp"
+#include <filesystem>
+#include <fstream>
 #include "ui/WindowsInput.hpp"
 #include <clocale>
 #include "core/Compaction.hpp"
 #include "core/LoopDetector.hpp"
+#include "core/MessageQueue.hpp"
 #include "history/Project.hpp"
 #include "net/Sse.hpp"
 #include "tools/ShellOutput.hpp"
@@ -166,10 +170,36 @@ void vertical_editing() {
     check(editor.cursor == 2, "Move across a soft wrap");
     editor = {};
     editor.insert("abcd");
-    editor.vertical(-1, 4);
-    check(editor.cursor == 0, "Move up from an exact-width end");
-    editor.vertical(1, 4);
-    check(editor.cursor == 4, "Return to the end of a wrapped line");
+    check(editor.vertical(-1, 4) && editor.cursor == 0, "Move up from an exact-width end");
+    check(!editor.vertical(-1, 4), "Only report the top after reaching it");
+    check(editor.vertical(1, 4) && editor.cursor == 4, "Return to the end of a wrapped line");
+    check(!editor.vertical(1, 4), "Down at the last visual row");
+}
+
+void queued_messages() {
+    MessageQueue queue;
+    const std::string large(1024 * 1024 - 3, 'x');
+    queue.append(large);
+    queue.append("y");
+    must_fail([&] { queue.append("z"); });
+    must_fail([&] { queue.replace(1, "yy"); });
+    check(queue.joined() == large + "\n\ny", "Failed queue edits preserve the entire queue");
+    queue.replace(0, "first\nline");
+    queue.append("last");
+    queue.replace(1, "");
+    check(queue.joined() == "first\nline\n\nlast", "Removal drops exactly one separator");
+    must_fail([&] { queue.replace(0, " \t!local"); });
+    must_fail([&] { queue.replace(0, "/new"); });
+    must_fail([&] { queue.replace(2, "bad index"); });
+    queue.replace(0, "");
+    queue.replace(0, "");
+    check(queue.empty(), "Removing the final message clears the queue");
+    queue.append(std::string(1024 * 1024, 'a'));
+    auto preview = wrap(queue.items().front(), 20, std::string::npos, 2);
+    check(preview.clipped && preview.rows.size() == 2 && preview.columns == 20, "Bounded queue preview");
+    preview = wrap("abc\n界ab\nlast", 4, std::string::npos, 2);
+    check(preview.clipped && preview.rows.size() == 2 && preview.rows.back().text == "界ab",
+          "Multiline preview counts wide characters and hard breaks");
 }
 
 void profile_budget(const Profile& profile, const Compaction& c) {
@@ -201,12 +231,12 @@ void configuration(const char* directory) {
             names.push_back(item.at("function").at("name").string());
         return names;
     };
-    check(tool_names(Mode::Execute) == std::vector<std::string>{"read", "write", "edit", "search", "find", "shell", "list", "ask_user"},
+    check(tool_names(Mode::Execute) == std::vector<std::string>{"read", "read_skill", "write", "edit", "search", "find", "shell", "list", "ask_user"},
           "Default Execute tools");
-    check(tool_names(Mode::Plan) == std::vector<std::string>{"read", "search", "find", "list", "ask_user"},
+    check(tool_names(Mode::Plan) == std::vector<std::string>{"read", "read_skill", "search", "find", "list", "ask_user"},
           "Default Plan tools");
     const auto with_zword = tools_for_mode(settings.tools, Mode::Execute, true);
-    check(with_zword.enabled == std::vector<std::string>{"read", "write", "edit", "search", "find", "list", "ask_user"},
+    check(with_zword.enabled == std::vector<std::string>{"read", "read_skill", "write", "edit", "search", "find", "list", "ask_user"},
           "Zword removes model shell only");
     const auto schema = definitions(settings.tools).back();
     check(schema == Json{{"type", "function"}, {"function", Json{
@@ -244,7 +274,7 @@ void configuration(const char* directory) {
     })"), "NemoChonk exact request options");
     const auto with_tools = Json::parse(request_body(nemochonk, {}, "Hello", &settings.tools));
     check(with_tools.at("preserve_thinking") == true && with_tools.at("reasoning_effort") == "max" &&
-          with_tools.at("tools").array().size() == 8 && !with_tools.contains("tool_choice") &&
+          with_tools.at("tools").array().size() == 9 && !with_tools.contains("tool_choice") &&
           !with_tools.contains("response_format"), "NemoChonk ordinary tool request");
     for (const auto& tool : with_tools.at("tools").array())
         check(!tool.at("function").contains("strict"), "Do not claim strict tool arguments");
@@ -760,12 +790,14 @@ void single_batch_compaction() {
           "Continuation replays both completed call results after the summary");
 }
 
-void workspace_instructions() {
+void system_instructions() {
+    const std::string personal = "  Personal ☃\r\n\n";
     const std::string rules = "  保留\r\n" + std::string(150000, 'x') + "\n";
-    Session session(rules);
+    Session session(personal, rules);
     Tokens tokens;
     tokens.recount(session.history());
-    const auto cost = message_tokens(rules);
+    const auto cost = message_tokens(personal) + message_tokens(rules);
+    check(!session.has_activity(), "Instruction notices are not conversation activity");
     check(tokens.current().context.estimated && tokens.current().context.tokens == cost,
           "Include instructions before the first request");
     for (int prompt : {640000, 943718}) {
@@ -790,8 +822,24 @@ void workspace_instructions() {
     session.reset_measurements();
     const auto body = Json::parse(request_body(profile, session.history(), "next"));
     const auto& messages = body.at("messages").array();
-    check(messages.size() == 6 && messages.front().at("role").string() == "system" &&
-          messages.front().at("content").string() == rules, "Preserve full instructions across profile switches");
+    check(messages.size() == 7 && messages[0] == Json{{"role","system"},{"content",personal}} &&
+          messages[1] == Json{{"role","system"},{"content",rules}},
+          "Preserve both full instructions across compaction and profile switches");
+
+    Session ordered(" \r\n", "workspace");
+    ordered.activate({"Local", "skill"});
+    const Json options{{"model","test"},{"stream",true}};
+    check(Json::parse(request_body(options, ordered.history(), "task", nullptr, true, "catalog")) ==
+          Json::parse(R"({"model":"test","stream":true,"messages":[
+              {"role":"system","content":" \r\n"},
+              {"role":"system","content":"workspace"},
+              {"role":"system","content":"skill"},
+              {"role":"system","content":"catalog"},
+              {"role":"user","content":"task"}]})"), "Exact instruction order without labels or trimming");
+    Session empty("", "");
+    check(history_tokens(empty.history()) == 0 && empty.transcript().empty() &&
+          request_body(options, empty.history(), "task", nullptr) == request_body(options, History{}, "task", nullptr),
+          "Empty files add no cost or message");
 }
 
 void large_windows() {
@@ -1002,6 +1050,71 @@ void loop_detection() {
 }
 }
 
+void skills_catalog() {
+    auto entry = parse_skill_frontmatter("---\nname: alpha\ndescription: First skill.\nlicense: MIT\n---\nBody\n");
+    check(entry && entry->name == "alpha" && entry->description == "First skill.", "Parse skill frontmatter");
+    auto quoted = parse_skill_frontmatter("---\r\nname: beta\r\ndescription: \"Second: skill\"\r\n---\r\n");
+    check(quoted && quoted->description == "Second: skill", "Parse quoted frontmatter with CRLF");
+    check(!parse_skill_frontmatter("---\nname: gamma\n---\n"), "Frontmatter requires a description");
+    check(!parse_skill_frontmatter("---\nname: delta\ndescription: No close\n"), "Frontmatter requires a closing delimiter");
+    check(!parse_skill_frontmatter("---\nname: eps\ndescription: Dup\nname: eps\n---\n"), "Frontmatter rejects duplicate keys");
+    check(!parse_skill_frontmatter("---\nname: .bad\ndescription: Bad name\n---\n"), "Frontmatter rejects invalid names");
+    check(!parse_skill_frontmatter("No frontmatter\n"), "Plain Markdown has no frontmatter");
+    const std::string start = "---\r\nname: alpha\r\ndescription: ";
+    const auto split = start + std::string(511 - start.size(), 'x') + "\xe2\x98\x83\r\n---";
+    check(parse_skill_frontmatter(split).has_value(), "UTF-8 split across blocks and final delimiter at EOF");
+    check(!parse_skill_frontmatter(start + "\xc3\n---\n"), "Incomplete metadata UTF-8 rejected");
+    check(!parse_skill_frontmatter(start + std::string(16384, 'x') + "\n---\n"), "Bounded metadata only");
+    check(parse_skill_frontmatter(start + "ok\n---\n\xff").has_value(), "Do not parse bytes past the closing delimiter");
+
+    namespace fs = std::filesystem;
+    const auto root = fs::temp_directory_path() / "keebcode_skill_test";
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    fs::create_directories(root / "skills");
+    auto write = [&](const char* name, const std::string& text) {
+        std::ofstream out(root / "skills" / name, std::ios::binary);
+        out << text;
+    };
+    write("alpha.md", "---\nname: alpha\ndescription: First skill.\n---\nAlpha body\n");
+    write("beta.md", "---\nname: beta\ndescription: Second skill.\n---\n\xff");
+    write("gamma.md", "---\nname: not_gamma\ndescription: Mismatched.\n---\nGamma body\n");
+    write("plain.md", "Plain body, no frontmatter.\n");
+    const auto catalog = scan_skill_catalog(root);
+    check(catalog.entries.size() == 2 && catalog.entries[0].name == "alpha" && catalog.entries[1].name == "beta",
+          "Catalog lists only frontmatter skills matching their file name");
+    check(catalog.skipped == 2, "Catalog counts skipped skill files");
+    check(catalog.text == "Available skills:\n- alpha: First skill.\n- beta: Second skill.\n"
+          "Use read_skill with the exact name when a listed skill is relevant to the task.",
+          "Catalog renders name and description only");
+    check(read_skill_text(Json{{"name", "alpha"}}, catalog, root / "skills") ==
+          "---\nname: alpha\ndescription: First skill.\n---\nAlpha body\n", "read_skill returns the file verbatim");
+    must_fail([&] { read_skill_text(Json{{"name", "gamma"}}, catalog, root / "skills"); });
+    must_fail([&] { read_skill_text(Json{{"name", "../alpha"}}, catalog, root / "skills"); });
+    must_fail([&] { read_skill_text(Json{{"name", "beta"}}, catalog, root / "skills"); });
+    const auto large = std::string("---\nname: beta\ndescription: Second skill.\n---\n") +
+                       std::string(1024 * 1024, 'b') + "\r\nEnd";
+    write("beta.md", large);
+    check(read_skill_text(Json{{"name", "beta"}}, catalog, root / "skills") == large,
+          "Full skill across multiple reads");
+    std::stop_source cancel;
+    cancel.request_stop();
+    must_fail([&] { read_skill_text(Json{{"name", "beta"}}, catalog, root / "skills", cancel.get_token()); });
+    fs::remove_all(root, ec);
+
+    Session session;
+    session.activate({"forced", "Forced body"});
+    const auto with = Json::parse(request_body(Json{{"model", "local"}, {"stream", true}},
+        session.history(), "Hi", nullptr, true, catalog.text));
+    const auto& messages = with.at("messages").array();
+    check(messages.size() == 3 && messages[0].at("content").string() == "Forced body" &&
+          messages[1].at("content").string() == catalog.text && messages[2].at("content").string() == "Hi",
+          "Catalog follows staged skills in the request");
+    const auto without = Json::parse(request_body(Json{{"model", "local"}, {"stream", true}},
+        session.history(), "Hi", nullptr, true));
+    check(without.at("messages").array().size() == 2, "Empty catalog adds no system message");
+}
+
 int main(int argc, char** argv) try {
     std::setlocale(LC_CTYPE, "");
     check(argc == 2, "Pass configuration fixture directory");
@@ -1011,6 +1124,7 @@ int main(int argc, char** argv) try {
     select_all();
     windows_keys();
     vertical_editing();
+    queued_messages();
     selection();
     scrollbar();
     streamed_layout();
@@ -1025,11 +1139,12 @@ int main(int argc, char** argv) try {
     compaction();
     long_tool_compaction();
     single_batch_compaction();
-    workspace_instructions();
+    system_instructions();
     large_windows();
     measured_tail();
     project_names();
     loop_detection();
+    skills_catalog();
     std::cout << "Core checks passed\n";
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';

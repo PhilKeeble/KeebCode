@@ -37,6 +37,8 @@ std::string Remote::ticket() const {
 void Remote::sync(const Controller& app, const Suggestions& menu) {
     std::string next = app.settings().selected + "/" + app.mode_name() + "/" + app.settings().current().thinking;
     next += app.busy() ? "/busy" : "/idle";
+    if (!app.queue().empty()) next += "/queue/" + std::to_string(app.queue().size());
+    if (app.queue_edit()) next += "/editing";
     if (!app.approvals_enabled()) next += "/auto";
     if (auto row = app.approval_row()) next += "/approval/" + std::to_string(*row);
     if (app.reviewing()) next += "/review/" + std::to_string(app.request_number());
@@ -66,8 +68,11 @@ Json Remote::action(const Json& req, Controller& app, Suggestions& menu, bool ed
         closing_ = true;
         return {{"off",true}};
     }
-    if (editing && op != "cancel") return denied("Finish the draft in the terminal first.");
-    if (op == "cancel") {
+    const bool approval_setting = op == "send" && approval_command(req.at("text").string());
+    if (editing && op != "cancel" && !approval_setting) return denied("Finish the draft in the terminal first.");
+    if (approval_setting) {
+        app.send(req.at("text").string());
+    } else if (op == "cancel") {
         if (!app.busy()) return denied("Nothing is running.");
         app.cancel();
     } else if (app.approval_row()) {
