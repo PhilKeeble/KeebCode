@@ -42,8 +42,6 @@ def exercise_snapshots(server, terminal):
             wait_for(b"  started\033[K")
             os.write(master, b"\033[27u")
             wait_for(b"Context retained.")
-            submit("/pin stable")
-            wait_for(b"Pinned after")
             submit("/quit")
             assert child.wait(timeout=3) == 0
 
@@ -55,7 +53,6 @@ def exercise_snapshots(server, terminal):
         saved = [e for e in events if e["type"] == "tool_result"]
         assert len(saved) == 3 and saved[-1]["cancelled"]
         prefix = server.requests[1]["messages"].copy()
-        prefix.insert(1, user("stable"))
         calls = next(e["calls"] for e in events if e["type"] == "tool_batch" and e["request"] == 2)
         prefix.append({"role": "assistant", "content": "", "reasoning_content": "checking", "tool_calls": [
             {"id": call["id"], "type": "function",
@@ -82,8 +79,6 @@ def exercise_snapshots(server, terminal):
         old = [json.loads(line) for line in log.read_bytes().splitlines()]
         omitted = []
         for item in old:
-            if item["type"] == "pin":
-                continue
             item["id"] = len(omitted) + 1
             item.pop("snapshot", None)
             item.pop("retained", None)
@@ -96,7 +91,6 @@ def exercise_snapshots(server, terminal):
                 break
         log.write_text("".join(json.dumps(item) + "\n" for item in omitted))
         expected = prefix[:-2]
-        expected.pop(1)  # There was no pin in the old session.
         with terminal(home, 3500) as (master, child, wait_for, _):
             submit("/history")
             wait_for(b"Project history")
@@ -131,8 +125,8 @@ def exercise_snapshots(server, terminal):
             wait_for(b"Context 8307/32768")
             messages = server.requests[-1]["messages"]
             assert messages[:-4] == server.requests[1]["messages"]
-            assert messages[-4]["tool_calls"] == prefix[4]["tool_calls"][:1]
-            assert messages[-3] == prefix[5]
+            assert messages[-4]["tool_calls"] == prefix[3]["tool_calls"][:1]
+            assert messages[-3] == prefix[4]
             assert messages[-2:] == [user("check files"), user("resume")]
             assert (work / "counter").read_text() == "once\n" and not (work / "unexpected").exists()
             submit("/quit")

@@ -204,7 +204,7 @@ void Controller::finish_tool(Update update, bool cancelled) {
         {"name", label}, {"success", success}, {"cancelled", cancelled},
         {"duration_ms", duration}});
     tokens_.tool_result(update.text);
-    session_.result(call_index_++, std::move(update.text));
+    session_.result(call_index_++, std::move(update.text), success && !cancelled);
     if (cancelled) return abort_turn("Cancelled.");
     const auto level = loop_detector_.tool(label, arguments,
         session_.pending().rounds.back().calls[call_index_ - 1].result, success);

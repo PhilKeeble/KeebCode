@@ -60,12 +60,39 @@ std::int64_t TurnMeter::interrupted_size(const Turn& pending) const {
     return total;
 }
 
+void InputUsage::add(const std::string& user) {
+    ++users;
+    user_tokens += message_tokens(user);
+}
+
+void InputUsage::add(const Round& question) {
+    ++questions;
+    question_tokens += round_tokens(question);
+}
+
+namespace {
+InputUsage preserved_usage(History history) {
+    InputUsage usage;
+    for (const auto& input : history.inputs)
+        std::visit([&](const auto& value) { usage.add(value); }, input);
+    return usage;
+}
+}
+
+InputUsage input_usage(History history) {
+    auto usage = preserved_usage(history);
+    for (const auto& turn : history.turns) {
+        if (!turn.user.empty()) usage.add(turn.user);
+        visit_inline_inputs(turn, 0, [&](const auto& input) { usage.add(input); });
+    }
+    return usage;
+}
+
 std::int64_t protected_tokens(History history) {
     std::int64_t total = 0;
     for (const auto& file : history.instructions) total += message_tokens(file.text);
     for (const auto& skill : history.skills) total += message_tokens(skill.text);
-    for (const auto& pin : history.pins) total += message_tokens(pin);
-    return total;
+    return total + preserved_usage(history).total();
 }
 
 std::int64_t history_tokens(History history) {

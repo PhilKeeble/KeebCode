@@ -260,9 +260,9 @@ def exercise_compaction(server, config):
         server.reply = "older answer " * 60
         send("", b"Sent 70   Received 4")
         assert server.requests[0]["messages"] == [msg("user", "task")]
-        send("/pin correction", b"Pinned after")
+        send("/pin correction", b"Unknown command")
         assert len(server.requests) == 1
-        initial = [msg("user", "task"), msg("user", "correction")]
+        initial = [msg("user", "task")]
         old = initial + [msg("assistant", server.reply, True)]
         expected = old + [msg("user", "fixture summary")]
         # A single short turn is eligible and starts a request immediately.

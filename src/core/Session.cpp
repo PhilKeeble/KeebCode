@@ -133,8 +133,14 @@ void Session::begin_round(std::vector<Call> calls) {
                                std::exchange(pending_.reasoning, {})});
 }
 
-void Session::result(std::size_t index, std::string text) {
-    pending_.rounds.back().calls.at(index).result = std::move(text);
+void Session::result(std::size_t index, std::string text, bool success) {
+    auto& round = pending_.rounds.back();
+    auto& call = round.calls.at(index);
+    // Only answer_question can complete a standalone ask_user successfully.
+    // Use the same recorded outcome on replay without reparsing the answer.
+    round.answered_question = success && round.calls.size() == 1 &&
+                              call.name == "ask_user" && !text.empty();
+    call.result = std::move(text);
 }
 
 Turn Session::take_interrupted() {
@@ -213,19 +219,24 @@ void Session::show_result(const std::string& name, Kind kind, const std::string&
     notice(name + "  " + result.substr(0, split), kind);
 }
 
-void Session::pin(std::string text) {
-    if (turns_.empty()) throw std::runtime_error("Send the initial task before pinning.");
-    if (text.find_first_not_of(" \t\n\r") == std::string::npos)
-        throw std::runtime_error("Use /pin followed by a correction.");
-    pins_.push_back(std::move(text));
-    notice("Pinned after the original task\n" + pins_.back());
+void Session::restore_input(std::string text) {
+    inputs_.emplace_back(std::move(text));
 }
 
 void Session::replace_prefix(std::size_t count, std::size_t keep_rounds, std::string summary) {
     if (!count || count > turns_.size() || summary.empty() ||
         keep_rounds > turns_[count - 1].rounds.size())
         throw std::logic_error("Invalid summary replacement");
-    // Preserve the first user message, pins and the entire display transcript.
+    // The original task stays at the head of the first turn. Only transfer
+    // newly compacted inputs. Retained exchanges replay in their original turns.
+    for (std::size_t i = 0; i < count; ++i) {
+        auto& turn = turns_[i];
+        const auto kept = i + 1 == count ? keep_rounds : 0;
+        if (i && !turn.user.empty() && (!kept || kept < turn.rounds.size()))
+            inputs_.emplace_back(std::exchange(turn.user, {}));
+        visit_inline_inputs(turn, kept,
+            [this](auto& input) { inputs_.emplace_back(std::move(input)); });
+    }
     turns_.front().answer = std::move(summary);
     turns_.front().reasoning.clear();
     turns_.front().loop_omitted = false;

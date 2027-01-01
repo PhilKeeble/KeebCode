@@ -129,3 +129,133 @@ def exercise_questions(server, home, terminal):
             "role": "tool", "tool_call_id": "call_0",
             "content": json.dumps({"answer": "Yes", "status": "answered"}, separators=(",", ":")),
         }
+
+    protected_inputs(server, Path(home) / "protected_inputs", terminal)
+
+
+def protected_inputs(server, root, terminal):
+    config = root / ".keebcode" / "config"
+    config.mkdir(parents=True)
+    (config / "models.toml").write_text(
+        '[general]\nmodel = "test"\n[test]\nmodel = "fixture"\n'
+        f'endpoint = "http://127.0.0.1:{server.server_port}/v1"\n'
+        'context = 4096\nmax_tokens = 128\n')
+    settings = config / "settings.toml"
+    settings.write_text(
+        '[tools]\nenabled = ["ask_user"]\n[history]\nenabled = true\n'
+        '[compaction]\nkeep_recent_percent = 0\n[prompts]\ncompaction = "fixture summary"\n')
+    server.requests.clear()
+    server.wire.clear()
+    question = "Which file?"
+    server.script = [
+        ("INITIAL_REPLY", 500, 10, 3, "stop"),
+        ([("ask_user", {"question": question})], 700, 10, 3, "tool_calls"),
+        ("FILE_CHOSEN", 880, 10, 3, "stop"),
+        ("handoff one", 990, 10, 3, "stop"),
+        ("FOLLOWUP_REPLY", 650, 10, 3, "stop"),
+        ("handoff two", 780, 10, 3, "stop"),
+        ("COMPACTED_REPLY", 600, 10, 3, "stop"),
+        ("AFTER_RESUME", 800, 10, 3, "stop"),
+    ]
+
+    def send(text, marker):
+        os.write(master, text.encode() + b"\r")
+        return wait(marker)
+
+    def compact():
+        send("/compact", b"A accept")
+        os.write(master, b"a")
+        wait(b"Compaction applied")
+        assert "tools" not in server.requests[-1]
+
+    def user(text):
+        return {"role": "user", "content": text}
+
+    def reply(text):
+        return {"role": "assistant", "content": text, "reasoning_content": "checking"}
+
+    task, follow = "Fix it", "Keep RAIL-728 verbatim"
+    answer = " main.cpp  "
+    pair = [
+        {**reply(""), "tool_calls": [{"id": "call_0", "type": "function", "function": {
+            "name": "ask_user", "arguments": json.dumps({"question": question})}}]},
+        {"role": "tool", "tool_call_id": "call_0",
+         "content": json.dumps({"answer": answer, "status": "answered"}, separators=(",", ":"))},
+    ]
+    prefix = [user(task), user(follow), *pair]
+    prompt = user("fixture summary")
+    with terminal(str(root), 160) as (master, child, wait, _):
+        send(task, b"INITIAL_REPLY")
+        send("/mark recorded correction", b"recorded correction")
+        send(follow, b"? Which file?")
+        send(answer, b"FILE_CHOSEN")
+        compact()
+        assert server.requests[3]["messages"] == [
+            user(task), reply("INITIAL_REPLY"), user(follow), *pair, reply("FILE_CHOSEN"), prompt]
+        send("/context", b"2 protected user messages (~16 tokens). 1 answered questions")
+        # An identical follow-up is a second submission, not a duplicate to discard.
+        send(follow, b"FOLLOWUP_REPLY")
+        once = prefix + [{"role": "assistant", "content": "handoff one"}, user(follow)]
+        assert server.requests[4]["messages"] == once
+        compact()
+        assert server.requests[5]["messages"] == once + [reply("FOLLOWUP_REPLY"), prompt]
+        send("continue", b"COMPACTED_REPLY")
+        twice = prefix + [user(follow), {"role": "assistant", "content": "handoff two"}, user("continue")]
+        assert server.requests[6]["messages"] == twice
+        os.write(master, b"/quit\r")
+        assert child.wait(timeout=3) == 0
+
+    log, = (root / ".keebcode" / "history").glob("*.jsonl")
+    recorded = [json.loads(line) for line in log.read_bytes().splitlines()]
+    # Removing the tool definition must not remove an answered exchange.
+    settings.write_text(settings.read_text().replace('["ask_user"]', '[]'))
+    with terminal(str(root), 3500, rows=40) as (master, child, wait, _):
+        send("/history", b"Project history")
+        send("", b"Request 7/7")
+        os.write(master, b"\033OQ")
+        wait(server.wire[6])
+        os.write(master, b"\033[D")
+        wait(server.wire[5])
+        os.write(master, b"\033[27u")
+        wait(b"R resume")
+        os.write(master, b"r")
+        wait(b"Session resumed.")
+        assert len(server.requests) == 7
+        send("again", b"AFTER_RESUME")
+        assert "tools" not in server.requests[7]
+        assert server.requests[7]["messages"] == twice + [reply("COMPACTED_REPLY"), user("again")]
+        os.write(master, b"/quit\r")
+        assert child.wait(timeout=3) == 0
+
+    # Simulate a recording from before automatic input protection. Its F2
+    # view used only the original task and a recorded correction. On resume
+    # the actual user submissions and answered exchange can all be restored.
+    for event in recorded:
+        event.get("state", {}).pop("protect_user_inputs", None)
+        if event["type"] == "mark":
+            event["type"] = "pin"
+    log.write_text("".join(json.dumps(event) + "\n" for event in recorded))
+    correction = user("recorded correction")
+    previous = [user(task), correction, *twice[-2:]]
+    expected = json.dumps({**server.requests[6], "messages": previous},
+                          sort_keys=True, separators=(",", ":")).encode()
+    settings.write_text(settings.read_text().replace("[compaction]",
+                        "[compaction]\ntrigger_percent = 1\nautomatic = true"))
+    with terminal(str(root), 3500, rows=40) as (master, child, wait, _):
+        send("/history", b"Project history")
+        send("", b"Request 7/7")
+        os.write(master, b"\033OQ")
+        wait(expected)
+        os.write(master, b"\033[27u")
+        wait(b"R resume")
+        os.write(master, b"r")
+        wait(b"Context threshold reached. Use /compact")
+        assert len(server.requests) == 8
+        settings.write_text(settings.read_text().replace("trigger_percent = 1", "trigger_percent = 95"))
+        send("/reload", b"Reloaded configuration")
+        server.script = [("OLD_RESUMED", 810, 10, 3, "stop")]
+        send("again", b"OLD_RESUMED")
+        assert server.requests[-1]["messages"] == [
+            twice[0], correction, *twice[1:], reply("COMPACTED_REPLY"), user("again")]
+        os.write(master, b"/quit\r")
+        assert child.wait(timeout=3) == 0

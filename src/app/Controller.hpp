@@ -131,7 +131,7 @@ private:
                  const std::string& reason = {});
     bool auto_compact(const std::string& reason, std::int64_t draft_tokens = 0);
     void finish_summary(bool success);
-    void check_budget();
+    void check_budget(bool allow_automatic = true);
     void reset_measurements();
     struct Review {
         Plan plan;

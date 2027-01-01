@@ -24,6 +24,14 @@ struct Totals {
 std::int64_t message_tokens(std::string_view text);
 std::int64_t round_tokens(const Round& round);
 std::int64_t turn_tokens(const Turn& turn);
+struct InputUsage {
+    std::size_t users = 0, questions = 0;
+    std::int64_t user_tokens = 0, question_tokens = 0;
+    void add(const std::string& user);
+    void add(const Round& question);
+    std::int64_t total() const { return user_tokens + question_tokens; }
+};
+InputUsage input_usage(History history);
 std::int64_t protected_tokens(History history);
 std::int64_t history_tokens(History history);
 

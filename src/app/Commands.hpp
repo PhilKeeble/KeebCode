@@ -19,7 +19,6 @@ inline constexpr Command commands[] = {
     {"/zword",   "Toggle Zword MCP tools for this session"},
     {"/inspect", "View the latest request  F2"},
     {"/context", "Show conversation and token usage"},
-    {"/pin",     "Pin a correction after the task  /pin TEXT"},
     {"/compact", "Generate and review a conversation summary"},
     {"/reload",  "Reload settings and profiles"},
     {"/new",     "Start a session and reload SYSTEM.md and AGENTS.md"},

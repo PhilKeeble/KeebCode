@@ -28,8 +28,7 @@ std::string output(const Json& event) {
     return result;
 }
 
-std::string body(const Session& session, const Json& event, const Json& options) {
-    auto history = session.history();
+std::string body(History history, const Turn& turn, const Json& event, const Json& options) {
     const bool reasoning = event.contains("reasoning_replay") && event.at("reasoning_replay").boolean();
     if (event.at("purpose").string() == "summary") {
         auto prefix = count(event.at("prefix"));
@@ -39,7 +38,6 @@ std::string body(const Session& session, const Json& event, const Json& options)
         history.turns = older;
         return request_body(options, history, event.at("prompt").string(), nullptr, reasoning);
     }
-    const auto& turn = session.pending();
     const auto catalog = event.contains("catalog") ? event.at("catalog").string() : std::string{};
     return request_body(options, history, turn.user, &turn, reasoning, catalog);
 }
@@ -54,6 +52,25 @@ struct Reader {
     std::optional<std::string> pending_question;
     std::optional<Count> pending_context;
     TurnMeter meter;
+
+    // F2 reconstructs what went over the wire. Earlier recordings kept only
+    // explicit corrections and left a split turn's user text after the summary.
+    std::vector<PreservedInput> recorded_corrections;
+    std::string split_user;
+
+    std::string inspect(const Json& event) const {
+        auto history = result.session.history();
+        std::vector<Turn> turns;
+        if (history.summarized && !result.state.contains("protect_user_inputs")) {
+            history.inputs = recorded_corrections;
+            if (!split_user.empty() && history.turns.size() > 1) {
+                turns.assign(history.turns.begin(), history.turns.end());
+                turns[1].user = split_user;
+                history.turns = turns;
+            }
+        }
+        return body(history, result.session.pending(), event, options);
+    }
 
     // Older sessions may have sent more requests after dropping a cancelled
     // turn. Keep F2 faithful to those requests until the first snapshot resume.
@@ -180,7 +197,7 @@ struct Reader {
                 summary.clear();
             }
             if (target && target == pos.request) {
-                result.request = body(session, e, options);
+                result.request = inspect(e);
                 return true;
             }
         } else if (type == "request_end" || type == "session_end") {
@@ -235,16 +252,27 @@ struct Reader {
                 session.show_result(call.name, e.at("success").boolean() ? Kind::Success : Kind::Failure, text());
                 if (call.name == "web_search" && e.at("success").boolean())
                     web::remember(result.web_links, text());
-                session.result(index, text());
+                session.result(index, text(), e.at("success").boolean() &&
+                    !(e.contains("cancelled") && e.at("cancelled").boolean()));
             }
         } else if (type == "pin") {
-            session.pin(text());
+            if (target) recorded_corrections.emplace_back(text());
+            session.restore_input(text());
+            session.notice("Pinned after the original task\n" + text());
             result.tokens.recount(session.history());
             result.summary_attempted = false;
         } else if (type == "accept") {
             const auto prefix = static_cast<std::size_t>(count(e.at("prefix")));
             const auto keep_rounds = e.contains("keep_rounds")
                 ? static_cast<std::size_t>(count(e.at("keep_rounds"))) : 0;
+            const auto turns = session.history().turns;
+            if (target && prefix > 1 && prefix <= turns.size() &&
+                !result.state.contains("protect_user_inputs")) {
+                const auto& boundary = turns[prefix - 1];
+                if (!keep_rounds || prefix != 2 || !boundary.user.empty()) split_user = {};
+                if (keep_rounds && keep_rounds < boundary.rounds.size() &&
+                    !boundary.user.empty()) split_user = boundary.user;
+            }
             session.replace_prefix(prefix, keep_rounds, std::move(summary));
             // Older summaries never saw the omitted exchanges. Restore those
             // after the accepted summary, preserving its original task.

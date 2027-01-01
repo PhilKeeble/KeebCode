@@ -255,12 +255,16 @@ void Controller::command(const std::string& line) {
     } else if (line == "/context") {
         const auto history = session_.history();
         const auto paused = history.interrupted();
+        const auto inputs = input_usage(history);
         std::string instructions;
         for (const auto& file : history.instructions)
             instructions += file.name + " ~" + std::to_string(message_tokens(file.text)) + " tokens. ";
         notice(std::to_string(history.turns.size() - history.summarized - paused) + " complete turns. " +
                         (paused ? "Interrupted turns retained " + std::to_string(paused) + ". " : "") +
-                        std::to_string(history.pins.size()) + " pins. " +
+                        "\n" + std::to_string(inputs.users) + " protected user messages (~" +
+                        std::to_string(inputs.user_tokens) + " tokens). " +
+                        std::to_string(inputs.questions) + " answered questions (~" +
+                        std::to_string(inputs.question_tokens) + " tokens).\n" +
                         std::to_string(history.skills.size()) + " active skills. " +
                         (catalog_.text.empty() ? "" : std::to_string(catalog_.entries.size()) +
                             " skills available (~" + std::to_string(message_tokens(catalog_.text)) +
@@ -268,12 +272,6 @@ void Controller::command(const std::string& line) {
                         instructions +
                         (history.summarized ? "Summary active. " : "") +
                         token_status(tokens_.current(), settings_.current().context, 120));
-    } else if (line == "/pin" || line.starts_with("/pin ")) {
-        session_.pin(line.size() > 5 ? line.substr(5) : "");
-        journal_.event("pin", {{"text", line.substr(5)}});
-        summary_attempted_ = false;
-        tokens_.recount(session_.history());
-        check_budget();
     } else if (line == "/compact") {
         compact(false);
     } else if (line == "/web") {

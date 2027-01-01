@@ -804,8 +804,7 @@ void steering() {
     session.steer("redirect");
     session.append(Kind::Answer, "done");
     session.finish(true);
-    session.pin("pin");
-    check(history_tokens(session.history()) == message_tokens("original") + message_tokens("pin")
+    check(history_tokens(session.history()) == message_tokens("original")
           + message_tokens("redirect") + message_tokens("done"), "Count steering once");
     session.begin("recent");
     session.steer("correct");
@@ -816,14 +815,14 @@ void steering() {
     auto body = [&](const std::string& prompt) {
         return Json::parse(request_body(p, session.history(), prompt)).at("messages");
     };
-    check(body("summarize").array()[2].at("content").string() == "redirect",
-          "Steering follows the pinned prefix");
+    check(body("summarize").array()[1].at("content").string() == "redirect",
+          "Steering follows the original message");
     session.replace_prefix(1, 0, "summary");
     check(body("next") == Json::parse(R"([
-        {"role":"user","content":"original"},{"role":"user","content":"pin"},
+        {"role":"user","content":"original"},{"role":"user","content":"redirect"},
         {"role":"assistant","content":"summary"},{"role":"user","content":"recent"},
         {"role":"user","content":"correct"},{"role":"assistant","content":"updated"},
-        {"role":"user","content":"next"}])"), "Only recent steering survives compaction verbatim");
+        {"role":"user","content":"next"}])"), "All submitted steering survives compaction verbatim");
 }
 
 void compaction() {
@@ -837,35 +836,32 @@ void compaction() {
     c.recent_percent = 11;
     auto plan = [&] { return plan_compaction(session.history(), history_tokens(session.history()), c, p); };
     must_fail(plan);
-    must_fail([&]{ session.pin("no task"); });
     auto add = [&](std::string user, std::string answer) {
         session.begin(user);
         session.append(Kind::Answer, answer);
         session.finish(true);
     };
     add("task", std::string(600, 'a'));
-    session.pin("one");
-    session.pin("two");
     check(plan().prefix == 1, "One turn can be summarized below the threshold");
     add("old", "data");
     add("b", "B");
     add("c", "C");
     const auto first = plan();
-    check(first.prefix == 2 && first.retained == 35, "Whole turns and pins");
-    check(first.prompt == 188, "Summary budget");
+    check(first.prefix == 2 && first.retained == 30, "Whole turns and older user messages");
+    check(first.prompt == 178, "Summary budget");
     const auto blocked = plan_compaction(session.history(), first.before, c, p, 400);
     check(blocked.prompt == first.prompt && blocked.available == 80,
           "Hold space for an unsent draft without adding it to the summary");
-    must_fail([&]{ plan_compaction(session.history(), first.before, c, p, 441); });
+    must_fail([&]{ plan_compaction(session.history(), first.before, c, p, 446); });
     const auto measured = plan_compaction(session.history(), 220, c, p);
     check(measured.before == 220 && measured.prompt == 209, "Account for provider template");
     check(!compaction_due(409, c, p) && compaction_due(410, c, p), "Trigger boundary");
     p.context = 400;
     const auto tight = plan();
     must_fail([&]{ check_summary(tight, std::string(640, 'x')); });
-    p.context = 190;
-    check(plan().prompt == 188, "Summary input fits without a fixed output cap");
-    p.context = 188;
+    p.context = 180;
+    check(plan().prompt == 178, "Summary input fits without a fixed output cap");
+    p.context = 178;
     must_fail(plan);
     p.context = 512;
     p.max_tokens = 480;
@@ -884,8 +880,8 @@ void compaction() {
     check(plan().prefix == 2, "Include previous summary only with new eligible turns");
     session.replace_prefix(2, 0, "latest");
     check(Json::parse(request_body(p, session.history(), "more")).at("messages") == Json::parse(R"([
-        {"role":"user","content":"task"},{"role":"user","content":"one"},
-        {"role":"user","content":"two"},{"role":"assistant","content":"latest"},
+        {"role":"user","content":"task"},{"role":"user","content":"old"},
+        {"role":"user","content":"b"},{"role":"assistant","content":"latest"},
         {"role":"user","content":"c"},{"role":"assistant","content":"C"},
         {"role":"user","content":"d"},{"role":"assistant","content":"D"},
         {"role":"user","content":"more"}])"), "Repeat compaction order");
@@ -897,7 +893,7 @@ void long_tool_compaction() {
         for (int i = first; i < last; ++i) {
             session.append(Kind::Thinking, "step_" + std::to_string(i));
             session.begin_round({{"call_" + std::to_string(i), "list", "{}", {}}});
-            session.result(0, std::string(400, 'x'));
+            session.result(0, std::string(400, 'x'), true);
         }
         session.finish(false);
     };
@@ -948,6 +944,71 @@ void long_tool_compaction() {
           "Repeat compaction keeps only the newest tool exchange");
 }
 
+void protected_questions() {
+    Session session;
+    session.begin("task");
+    session.append(Kind::Answer, std::string(2000, 'a'));
+    session.finish(true);
+    session.begin("follow up", true);
+    session.begin_round({{"bad", "ask_user", "{}", {}}});
+    session.result(0, "ERROR missing question", false);
+    auto ask = [&](std::string id) {
+        session.append(Kind::Thinking, "reason " + id);
+        session.append(Kind::Answer, "clarification " + id);
+        session.begin_round({{id, "ask_user", R"({"question": "Which file?"})", {}}});
+        session.result(0, R"({"answer":" main.cpp\n","status":"answered"})", true);
+    };
+    ask("first");
+    session.steer("use UTF-8");
+    session.begin_round({{"read", "read", "{}", {}}});
+    session.result(0, "old output", true);
+    session.steer("also test");
+    ask("second");
+    session.finish(false);
+
+    Compaction policy;
+    policy.prompt = "handoff";
+    policy.recent_percent = 0;
+    Profile profile;
+    profile.context = 4096;
+    profile.max_tokens = 128;
+    auto messages = [&] {
+        return Json::parse(request_body(profile, session.history(), "")).at("messages").array();
+    };
+    const auto before = messages();
+    const auto usage = input_usage(session.history());
+    check(usage.users == 4 && usage.questions == 2, "Only answered questions are protected");
+    auto compact = [&](std::string summary) {
+        const auto history = session.history();
+        const auto plan = plan_compaction(history, history_tokens(history), policy, profile);
+        check(plan.retained == usage.total(), "Budget each protected exchange exactly once");
+        const auto after = check_summary(plan, summary);
+        session.replace_prefix(plan.prefix, plan.keep_rounds, std::move(summary));
+        check(history_tokens(session.history()) == after && input_usage(session.history()).total() == usage.total(),
+              "Application and preflight agree after preserving answered questions");
+    };
+    compact("first summary");
+    const auto first = messages();
+    check(first == Json::Array{before[0], before[2], before[5], before[6], before[7],
+          Json{{"role","assistant"},{"content","first summary"}}, before[10], before[11], before[12]} &&
+          session.can_continue_from_tool(), "Split before steering and keep the last answered round intact");
+    session.begin_continuation();
+    session.append(Kind::Answer, std::string(800, 'b'));
+    session.finish(true);
+    compact("second summary");
+    check(messages() == Json::Array{before[0], before[2], before[5], before[6], before[7],
+          before[10], before[11], before[12], Json{{"role","assistant"},{"content","second summary"}}},
+          "Recompact both original questions in order, including reasoning, text and IDs");
+
+    session.begin("next");
+    session.append(Kind::Answer, std::string(400, 'x'));
+    session.finish(true);
+    profile.max_tokens = profile.context - static_cast<int>(usage.total());
+    const auto full = session.history();
+    must_fail([&] { plan_compaction(full, history_tokens(full), policy, profile); });
+    check(input_usage(session.history()).questions == 2, "Oversized protected inputs stay intact");
+}
+
 void single_batch_compaction() {
     Session session;
     session.begin("original task");
@@ -957,8 +1018,8 @@ void single_batch_compaction() {
     session.append(Kind::Thinking, "Completed inspection plan.");
     session.begin_round({{"call_a", "read", "{\"path\":\"a\"}", {}},
                          {"call_b", "read", "{\"path\":\"b\"}", {}}});
-    session.result(0, std::string(200, 'a'));
-    session.result(1, std::string(200, 'b'));
+    session.result(0, std::string(200, 'a'), true);
+    session.result(1, std::string(200, 'b'), true);
     session.finish(false);
     session.begin_continuation();
     session.finish(false); // An empty retry checkpoint follows the completed batch.
@@ -1074,9 +1135,9 @@ void large_windows() {
         }
         const auto history = session.history();
         const auto plan = plan_compaction(history, history_tokens(history), policy, profile);
-        check(plan.prefix == prefix && plan.retained == recent + 5,
+        check(plan.prefix == prefix && plan.retained == recent + 5 + 6 * std::int64_t(prefix - 1),
               "Whole-turn retention scales with used context");
-        const History older{history.turns.first(plan.prefix), history.pins};
+        const History older{history.turns.first(plan.prefix), history.inputs};
         const auto body = request_body(profile, older, policy.prompt);
         check(body.size() > static_cast<std::size_t>(threshold - recent) * 4 &&
               body.find("keep verbatim") == body.npos, "Large summary input excludes the tail");
@@ -1101,11 +1162,11 @@ void measured_tail() {
     Profile profile;
     profile.context = 32768;
     auto plan = plan_compaction(history, 860, policy, profile);
-    check(plan.prefix == 2 && plan.retained == 216, "Retain one measured complete turn");
+    check(plan.prefix == 2 && plan.retained == 222, "Retain measured tail and both older inputs");
     session.replace_prefix(plan.prefix, plan.keep_rounds, "summary");
-    check(history_tokens(session.history()) == 222, "Invalidate only the replaced prefix");
+    check(history_tokens(session.history()) == 228, "Invalidate only the replaced prefix");
     session.reset_measurements();
-    check(history_tokens(session.history()) == 24, "Invalidate usage on model switch");
+    check(history_tokens(session.history()) == 30, "Invalidate usage on model switch");
 }
 
 void project_names() {
@@ -1343,6 +1404,7 @@ int main(int argc, char** argv) try {
     steering();
     compaction();
     long_tool_compaction();
+    protected_questions();
     single_batch_compaction();
     system_instructions();
     large_windows();

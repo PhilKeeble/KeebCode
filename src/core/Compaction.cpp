@@ -38,7 +38,7 @@ Plan plan_compaction(History history, std::int64_t active_tokens,
         const auto max_keep = boundary.rounds.size() - (plan.prefix == 1 ? 1u : 0u);
         for (std::size_t count = 1; count <= max_keep; ++count) {
             const auto first = boundary.rounds.size() - count;
-            std::int64_t candidate = plan.prefix > 1 ? message_tokens(boundary.user) : 0;
+            std::int64_t candidate = 0;
             for (auto i = first; i < boundary.rounds.size(); ++i)
                 candidate += round_tokens(boundary.rounds[i]);
             for (const auto& steer : boundary.steering)
@@ -56,14 +56,20 @@ Plan plan_compaction(History history, std::int64_t active_tokens,
             (*source + 1 == plan.prefix && plan.keep_rounds > 0);
 
     plan.before = active_tokens;
-    plan.retained = recent + recent_rounds + protected_tokens(history) +
-                    message_tokens(history.turns.front().user);
+    // Use exactly the same selection as Session::replace_prefix. User text
+    // in a split turn also goes to the summarizer, unlike the recent rounds.
+    InputUsage retained;
+    for (std::size_t i = 0; i < plan.prefix; ++i) {
+        const auto& turn = history.turns[i];
+        if (!turn.user.empty()) retained.add(turn.user);
+        visit_inline_inputs(turn, i + 1 == plan.prefix ? plan.keep_rounds : 0,
+            [&](const auto& input) { retained.add(input); });
+    }
+    plan.retained = recent + recent_rounds + protected_tokens(history) + retained.total();
     // Keep the latest usage as a baseline. Guard both sides when a byte
     // estimate differs substantially from the server's chat template.
     const auto estimated = history_tokens(history);
-    const auto boundary_user = plan.keep_rounds && plan.prefix > 1
-        ? message_tokens(boundary.user) : 0;
-    plan.prompt = std::max(estimated, plan.before) - recent - recent_rounds + boundary_user +
+    plan.prompt = std::max(estimated, plan.before) - recent - recent_rounds +
                   message_tokens(policy.prompt) + 4;
 
     if (plan.prompt >= profile.context)

@@ -65,7 +65,8 @@ void Controller::resume_history(Replay& saved) {
     const bool web_enabled = state.contains("web") && state.at("web").boolean();
     auto current = session_state(config, mode.c_str(), saved.counted, reconnect_zword, web_enabled);
     auto catalog = load_catalog(config.tools);
-    const bool reset = current.at("enabled_tools") != state.at("enabled_tools") ||
+    const bool reset = (saved.session.history().summarized && !state.contains("protect_user_inputs")) ||
+                       current.at("enabled_tools") != state.at("enabled_tools") ||
                        saved.last_catalog != catalog.text;
     auto backup = next.resume(saved.position, config.history.flush_interval_ms, current);
     journal_.close(tokens_.current());
@@ -111,7 +112,9 @@ void Controller::resume_history(Replay& saved) {
     if (paused) message += std::to_string(paused) +
         (paused == 1 ? " interrupted turn restored. " : " interrupted turns restored. ");
     notice(message + "Further turns append to the original log.");
-    check_budget();
+    // Restored user input can put a saved session over the threshold.
+    // Resume is local. Wait for an explicit request before generating anything.
+    check_budget(false);
     if (reconnect_zword) toggle_zword();
 }
 

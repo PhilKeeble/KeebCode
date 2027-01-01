@@ -2,6 +2,14 @@
 
 Read [overview.md](overview.md) for the design and [AGENTS.md](AGENTS.md) before changes. Maintain this file as a handoff. Separate written code from verified behavior.
 
+## Protect user messages and answered questions
+
+- [x] Remove the manual pin command, help entry and live journal writer. Keep every submitted user message, delivered queue entry and recorded steering message verbatim, including identical submissions. Keep each answered `ask_user` call with its matching result, original text, reasoning and ID. Leave the configured compaction prompt unchanged.
+- [x] Preserve chronological order through repeated compaction and long tool checkpoints. Count each input once and show user and clarification costs separately in `/context`. Preserve the original transcript. The local journal records the retention rule for exact historical F2 and restores protected inputs on resume.
+- [x] The first Docker build exposed a wrapped `/context` line in the terminal fixture. Moved the input costs to their own line and fixed a compiler warning. The next builds passed all four offline CTests and the packaged runtime and MCP checks, including a repeated-summary test with identical corrections, whitespace around the answer, changing tool availability, F2 and resume.
+- [x] Verified the recorded success flag for answered questions. The earlier-recording test initially inherited a large context window. With an explicit 4,096-token profile and a 1% trigger, F2 reproduced the original request, resume made no inference request and the next chat restored the follow-ups and answered question. The final `docker compose --progress plain build keebcode` passed all four offline CTests and the packaged runtime and MCP checks.
+- [x] Ran the packaged Linux TUI in a disposable container without host mounts or external networking. Across eight loopback requests and two automatic compactions in one tool turn, the queued instructions and both complete clarifications appeared in order, once each, alongside the latest tool batch. Both summaries omitted tool definitions. No live inference, native Windows or physical phone testing for this change.
+
 ## Web enabled by default
 
 - [x] List the approved `web_search` and `web_fetch` tools in `[tools].enabled` by default. Together they cost about 155 estimated tokens per ordinary chat request. Start with Web on in Plan and Execute, including after `/new`. Keep `/web` as a session toggle for the configured subset, restore the saved choice on resume and leave summaries tool-free.

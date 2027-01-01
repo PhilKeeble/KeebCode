@@ -4,12 +4,12 @@
 #include <utility>
 
 namespace keeb {
-void Controller::check_budget() {
+void Controller::check_budget(bool allow_automatic) {
     if (question_) return;
     const auto context = tokens_.current().context.tokens;
     const auto& p = settings_.current();
     const bool due = compaction_due(context, settings_.compaction, p);
-    if (due && auto_compact("Context threshold reached.")) return;
+    if (due && allow_automatic && auto_compact("Context threshold reached.")) return;
     if (context + p.max_tokens > p.context)
         notice("Active history plus output exceeds the client window.", Kind::Error);
     else if (due)
@@ -93,7 +93,7 @@ void Controller::compact(bool automatic, std::int64_t draft_tokens, const std::s
         std::to_string(kept) + (kept == 1 ? " recent turn." : " recent turns.") +
         (plan.keep_rounds ? " Keeping " + std::to_string(plan.keep_rounds) +
             " recent tool exchanges." : "") +
-        "\nPreserving the task, pins, skills and system instructions.");
+        "\nPreserving user messages, answered questions, skills and system instructions.");
     if (!steering.empty()) notice("Summary guidance\n" + steering);
     auto summary_input = summary_turns(history, plan.prefix, plan.keep_rounds);
     history.turns = summary_input;

@@ -1,7 +1,6 @@
 ---
 name: zword
 description: Analyse, decompile and search compiled binaries, firmware and app packages with Zword, through the zword-mcp MCP tools. Use when asked what an executable, library, kernelcache, IPSW, dyld shared cache, APK or other binary does; to find a function, string, constant, byte or instruction pattern; to list callers, callees or cross-references; to decompile a function to pseudocode backed by its original bytes; or to decompile a whole binary with a sweep.
-license: Apache-2.0
 ---
 
 # Zword

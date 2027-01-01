@@ -1,6 +1,6 @@
 # Qwen compaction comparison, 2026-12-17
 
-**Preferred candidate is G.** It stayed readable, followed the required headings on 18 of 18 responses, and kept the latest test and benchmark results in all six final summaries. Its cost on the first parser input was 32 prompt tokens more than A. It still lost constraints and made up test prefixes. Require manual review and pin essential corrections.
+**Preferred candidate is G.** It stayed readable, followed the required headings on 18 of 18 responses, and kept the latest test and benchmark results in all six final summaries. Its cost on the first parser input was 32 prompt tokens more than A. It still lost constraints and made up test prefixes. Review the summary for accuracy. KeebCode now preserves submitted corrections verbatim.
 
 ## Method
 

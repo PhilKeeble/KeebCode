@@ -40,7 +40,7 @@ def exercise_history(server, terminal):
         settings.write_text(
             '[history]\nenabled = true\nflush_interval_ms = 25\n'
             '[tools]\nenabled = ["read","shell","edit","web_search","web_fetch"]\n'
-            '[prompts]\ncompaction = "fixture summary"\n')
+            '[compaction]\nkeep_recent_percent = 0\n[prompts]\ncompaction = "fixture summary"\n')
         (config / "config" / "models.toml").write_text(
             '[general]\nmodel = "test"\n'
             f'[test]\nendpoint = "http://127.0.0.1:{server.server_port}/v1/"\n'
@@ -111,8 +111,6 @@ def exercise_history(server, terminal):
             assert original.read_bytes() == before
             assert (history / "local-note").read_text() == "private-only\n"
             assert (root / "work/local").read_text() == "visible\n"
-            submit("/pin retain me")
-            wait_for(b"Pinned after")
             submit("/reload")
             wait_for(b"Reloaded configuration")
             submit("/mark evaluate this")
@@ -136,17 +134,18 @@ def exercise_history(server, terminal):
             assert b"Loaded SYSTEM.md" in fresh and b"Loaded AGENTS.md" in fresh
             saved_wire = server.wire.copy()
             task = {"role": "user", "content": "original secret=123"}
-            pin = {"role": "user", "content": "retain me"}
+            follow = {"role": "user", "content": "follow up"}
             assert server.requests[0]["messages"] == prefix + [task]
             for i, request in enumerate(server.requests):
                 messages = request["messages"]
                 assert [m for m in messages if m["role"] == "system"] == prefix
-                if i >= 2:
-                    assert messages[:len(prefix)+2] == prefix + [task, pin]
+                assert messages[:len(prefix)+1] == prefix + [task]
+                assert messages.count(follow) == int(i >= 2)
             assert server.requests[4]["messages"][-1]["content"] == "fixture summary"
             assert "tools" not in server.requests[4]
             assert [t["function"]["name"] for t in server.requests[5]["tools"]] == ["read"]
-            assert server.requests[5]["messages"][len(prefix)+2] == {"role": "assistant", "content": "hand off"}
+            assert server.requests[5]["messages"] == prefix + [task, follow,
+                {"role": "assistant", "content": "hand off"}, {"role": "user", "content": "unfinished question"}]
             submit("/mark separate session")
             wait_for(b"separate session")
             quit_session()
@@ -166,7 +165,7 @@ def exercise_history(server, terminal):
         assert log[0]["state"]["web"] is True
         assert [e["state"]["web"] for e in log if e["type"] == "state"][-1] is False
         kinds = [e["type"] for e in log]
-        for kind in ("session_start", "pin", "mark", "thinking", "output", "diff", "tool_batch",
+        for kind in ("session_start", "mark", "thinking", "output", "diff", "tool_batch",
                      "tool_call", "tool_result", "preview", "accept", "error", "turn_end", "session_end"):
             assert kind in kinds, kind
         assert log[-1]["completed"] == 2 and log[-1]["totals"]["sent"] == 3350
@@ -204,13 +203,13 @@ def exercise_history(server, terminal):
             submit("continue here")
             wait_for(b"Context 607/32768")
             sent = server.requests[-1]
-            assert sent["messages"][:len(prefix)+2] == prefix + [task, pin]
+            assert sent["messages"][:len(prefix)+2] == prefix + [task, follow]
             assert sent["chat_template_kwargs"]["reasoning_effort"] == "off"
             assert [t["function"]["name"] for t in sent["tools"]] == ["read"]
             assert sent["messages"] == server.requests[-2]["messages"] + [
                 {"role": "assistant", "content": "", "reasoning_content": "checking"},
                 {"role": "user", "content": "continue here"}]
-            assert b"hand off" in server.wire[-1] and b"retain me" in server.wire[-1]
+            assert b"hand off" in server.wire[-1] and b"follow up" in server.wire[-1]
             assert b"unfinished text" not in server.wire[-1] and b"evaluate this" not in server.wire[-1]
             os.write(master, b"\033[Z")
             wait_for(b"Execute mode")

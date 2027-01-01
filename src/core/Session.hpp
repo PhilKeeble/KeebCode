@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 namespace keeb {
@@ -35,7 +36,10 @@ struct Round {
     std::string text;
     std::vector<Call> calls;
     std::string reasoning{};
+    bool answered_question = false;
 };
+// Inputs from the summarized part of the conversation, in wire order.
+using PreservedInput = std::variant<std::string, Round>;
 struct Steering {
     std::size_t after_rounds;
     std::string text;
@@ -55,10 +59,26 @@ struct Turn {
     bool loop_omitted = false; // Full stream stays in the transcript, outside model context.
 };
 
+// Visit the user input inside the part of a turn that is being summarized.
+// Steering at a split belongs to the retained round, never both sides.
+template<class T, class Visit>
+void visit_inline_inputs(T& turn, std::size_t keep_rounds, Visit visit) {
+    const auto end = turn.rounds.size() - keep_rounds;
+    auto steer = turn.steering.begin();
+    for (std::size_t i = 0; i <= end; ++i) {
+        if (i == end && keep_rounds) break;
+        while (steer != turn.steering.end() && steer->after_rounds == i) {
+            visit(steer->text);
+            ++steer;
+        }
+        if (i < end && turn.rounds[i].answered_question) visit(turn.rounds[i]);
+    }
+}
+
 // Short-lived read-only view. Only serialized requests cross the worker boundary.
 struct History {
     std::span<const Turn> turns;
-    std::span<const std::string> pins;
+    std::span<const PreservedInput> inputs;
     bool summarized = false;
     std::span<const InstructionFile> instructions{};
     std::span<const Skill> skills{};
@@ -85,7 +105,7 @@ public:
     void append(Kind kind, const std::string& text);
     void begin_round(std::vector<Call> calls);
     const Turn& pending() const { return pending_; }
-    void result(std::size_t index, std::string text);
+    void result(std::size_t index, std::string text, bool success);
     void finish(bool completed, std::int64_t measured_tokens = 0);
     Turn take_interrupted();
     void restore_turn(std::size_t index, Turn turn);
@@ -93,16 +113,16 @@ public:
     void notice(std::string text, Kind kind = Kind::Info);
     ShellDisplay show_call(const Call& call);
     void show_result(const std::string& name, Kind kind, const std::string& result);
-    void pin(std::string text);
+    void restore_input(std::string text);
     void replace_prefix(std::size_t count, std::size_t keep_rounds, std::string summary);
-    History history() const { return {turns_, pins_, summarized_, instructions_, skills_}; }
+    History history() const { return {turns_, inputs_, summarized_, instructions_, skills_}; }
     const auto& transcript() const { return transcript_; }
 private:
     std::vector<InstructionFile> instructions_;
     std::string new_tags_;
     std::vector<Skill> skills_;
     std::vector<Turn> turns_;
-    std::vector<std::string> pins_;
+    std::vector<PreservedInput> inputs_;
     bool summarized_ = false;
     std::vector<Entry> transcript_;
     Turn pending_;

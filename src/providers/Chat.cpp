@@ -9,6 +9,20 @@
 namespace keeb {
 
 namespace {
+void append_round(Json::Array& messages, const Round& round, bool replay_reasoning) {
+    Json::Array calls;
+    for (const auto& call : round.calls) {
+        Json function{{"name", call.name}, {"arguments", call.arguments}};
+        calls.push_back({{"id", call.id}, {"type", "function"}, {"function", std::move(function)}});
+    }
+    Json assistant{{"role", "assistant"}, {"content", round.text}, {"tool_calls", std::move(calls)}};
+    if (replay_reasoning && !round.reasoning.empty())
+        assistant["reasoning_content"] = round.reasoning;
+    messages.push_back(std::move(assistant));
+    for (const auto& call : round.calls)
+        messages.emplace_back(Json::Object{{"role", "tool"}, {"tool_call_id", call.id}, {"content", call.result}});
+}
+
 void append_rounds(Json::Array& messages, const Turn& turn, bool replay_reasoning) {
     auto steer = turn.steering.begin();
     for (std::size_t i = 0; ; ++i) {
@@ -17,18 +31,7 @@ void append_rounds(Json::Array& messages, const Turn& turn, bool replay_reasonin
             ++steer;
         }
         if (i == turn.rounds.size()) break;
-        const auto& round = turn.rounds[i];
-        Json::Array calls;
-        for (const auto& call : round.calls) {
-            Json function{{"name", call.name}, {"arguments", call.arguments}};
-            calls.push_back({{"id", call.id}, {"type", "function"}, {"function", std::move(function)}});
-        }
-        Json assistant{{"role", "assistant"}, {"content", round.text}, {"tool_calls", std::move(calls)}};
-        if (replay_reasoning && !round.reasoning.empty())
-            assistant["reasoning_content"] = round.reasoning;
-        messages.push_back(std::move(assistant));
-        for (const auto& call : round.calls)
-            messages.emplace_back(Json::Object{{"role", "tool"}, {"tool_call_id", call.id}, {"content", call.result}});
+        append_round(messages, turn.rounds[i], replay_reasoning);
     }
 }
 }
@@ -49,9 +52,13 @@ std::string request_body(Json request, History history, const std::string& user,
         messages.push_back({{"role", "system"}, {"content", std::string(catalog)}});
     for (const auto& turn : history.turns) {
         if (!turn.user.empty()) messages.push_back({{"role", "user"}, {"content", turn.user}});
-        if (&turn == &history.turns.front())
-            for (const auto& pin : history.pins)
-                messages.emplace_back(Json::Object{{"role", "user"}, {"content", pin}});
+        if (&turn == &history.turns.front()) {
+            for (const auto& input : history.inputs) {
+                if (const auto* text = std::get_if<std::string>(&input))
+                    messages.emplace_back(Json::Object{{"role", "user"}, {"content", *text}});
+                else append_round(messages, std::get<Round>(input), replay_reasoning);
+            }
+        }
         if (&turn == &history.turns.front() && history.summarized && !turn.answer.empty())
             messages.push_back({{"role", "assistant"}, {"content", turn.answer}});
         append_rounds(messages, turn, replay_reasoning);

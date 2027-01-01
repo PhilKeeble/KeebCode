@@ -46,6 +46,7 @@ Json session_state(const Settings& settings, const char* mode, bool counted, boo
     for (const auto& name : settings.tools.enabled) tools.emplace_back(name);
     return {{"enabled_tools", std::move(tools)}, {"profile", settings.selected}, {"model", p.model}, {"endpoint", p.endpoint},
             {"mode", mode}, {"thinking", p.thinking}, {"context_limit", p.context},
+            {"protect_user_inputs", true},
             {"max_tokens", p.max_tokens}, {"schemas_counted", counted}, {"zword_mcp", zword_mcp},
             {"web", web}};
 }
