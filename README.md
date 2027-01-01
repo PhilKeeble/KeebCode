@@ -34,7 +34,7 @@ The image contains the final executable at `/opt/keebcode/bin/keebcode`. Docker 
 
 Shared contracts in `src/host/` cover outbound HTTP, shell processes, terminal I/O, file publication and versioning, locked history writing, the user configuration location and the `/remote` listener. Linux and Windows implementations live in `src/platform/linux/` and `src/platform/windows/`. The remote HTTP request parser, provider requests, SSE decoder, context, tools and UI stay shared. CMake selects one OS backend at build time. macOS still needs its platform adapters. See [the architecture](overview.md#shared-host-interfaces).
 
-The outbound HTTP contract handles HTTP and HTTPS, request headers, streaming response chunks, status and cancellation. Ubuntu's libcurl is used for chat and model probing. The `/remote` listener is an inbound HTTP server and has its own contract.
+The outbound HTTP contract handles HTTP and HTTPS, request headers, streaming response chunks, status and cancellation. Chat, model probing and the optional web tools use Ubuntu's libcurl or native WinHTTP. The `/remote` listener is an inbound HTTP server and has its own contract.
 
 ## Native Windows
 
@@ -183,6 +183,7 @@ Type `/zword` to start its MCP server and make its compact 22-tool catalog avail
 | Right-hand scrollbar | Drag the lavender handle or click the track to jump. Return to the bottom to follow live output |
 | End | Return to live output |
 | /models | Open the profile picker. Up/Down moves, Enter selects and Esc cancels. Active context is retained. |
+| /web | Toggle the web tools listed in `[tools].enabled` between turns. Both are on by default. |
 | /zword | Start or stop the Zword MCP tools for this session |
 | /approve | Toggle shell review at any time, including during a turn. Use `/approve on` or `/approve off` to set it explicitly |
 | /reload, /context, /new | Reload TOML, show usage or start a separate session |
@@ -220,9 +221,53 @@ The harness watches for repeated reasoning within a stream and across requests, 
 
 ## Tools and commands
 
-**Execute** is the startup mode and allows tools enabled in [settings.toml](.keebcode/config/settings.toml), except `shell` while Zword is connected. **Plan** limits workspace tools to enabled members of `read`, `read_skill`, `search`, `find`, `list` and `ask_user`. It rejects `shell`, `write` and `edit` even if the model requests them. Switching keeps the conversation, including prior tool exchanges, and adds no prompt. Finish or cancel active work and resolve any summary review before switching. The selected mode survives /new, /reload and model changes.
+**Execute** is the startup mode and allows tools enabled in [settings.toml](.keebcode/config/settings.toml), except `shell` while Zword is connected. **Plan** allows the configured subset of `read`, `read_skill`, `search`, `find`, `list`, `ask_user`, `web_search` and `web_fetch`. It rejects `shell`, `write` and `edit` even if the model requests them. Switching keeps the conversation, including prior tool exchanges, and adds no prompt. Finish or cancel active work and resolve any summary review before switching. The selected mode survives /new, /reload and model changes.
 
-The repository settings enable nine tools. For text-only chat, set `enabled = []` under `[tools]`. Use /reload to apply changes.
+**Web search and fetch are on by default** in both modes. Type `/web` between turns or tap **Web on** on the phone to turn them off for this session. Use the same control to turn them back on. The footer shows **+ Web** when at least one is active. Together their definitions cost about 155 tokens per ordinary chat request. Enabling Web sends no searches on its own.
+
+To remove a tool across sessions, delete `"web_search"`, `"web_fetch"` or both from `enabled` under `[tools]` and run `/reload`. The `/web` command only toggles tools still listed. Fetch needs a URL returned by a search in the same conversation, even if you remove search afterward. For text-only chat, set `enabled = []`, run `/reload` and keep Zword off.
+
+Your `/web` choice and previously returned links survive mode changes, `/reload`, compaction and history resume. Turning Web off leaves earlier exchanges in the conversation. `/new` clears the links and turns on the web tools still in your settings.
+
+For a trial, ask the model to search for a C++ library function, fetch a result and quote the relevant declaration. F2 shows exactly what it received. Web requests use no model key or shell. Treat page content as untrusted. The tools send their results to the selected model and history records them unredacted when enabled.
+
+Every search sends the model’s query to [DuckDuckGo HTML](https://html.duckduckgo.com/html/). If DuckDuckGo presents a CAPTCHA or returns HTTP 403 or 429, KeebCode shows a notice and sends the same query to Bing once. A short or empty list, an unrecognized page, a timeout or cancellation does not trigger Bing. The next search starts with DuckDuckGo again.
+
+**Web settings** live in [settings.toml](.keebcode/config/settings.toml). Edit the existing sections and run `/reload` between turns. A failed reload keeps the previous settings.
+
+```toml
+[tools]
+enabled = ["read", "read_skill", "write", "edit", "search", "find", "shell", "list", "ask_user", "web_search", "web_fetch"]
+web_search_interval_seconds = 20
+
+[web-search-headers]
+User-Agent = "KeebCode/0.1"
+# Accept = "text/html,application/xhtml+xml,*/*;q=0.8"
+# Accept-Language = "en-GB,en;q=0.9"
+
+[web-fetch-headers]
+User-Agent = "KeebCode/0.1"
+# Accept = "text/markdown, text/html;q=0.9, */*;q=0.1"
+# Accept-Language = "en-GB,en;q=0.9"
+```
+
+`web_search_interval_seconds` sets the minimum time between search starts in this instance. Use a whole number of seconds, or `0` for no wait. The default is 20. The first search starts immediately. Subsequent calls, including those in the same batch, wait only for the time remaining since the previous search started, even if it failed. A reload applies the new interval to that same start time. Press Esc to cancel the wait. The timer survives `/new`, history resume and Web toggles. Bing fallback and page fetches start without another wait.
+
+KeebCode passes each table to the HTTP client in file order. `[web-search-headers]` applies to DuckDuckGo and Bing. `[web-fetch-headers]` applies to every fetched URL, including continuations. Each table is independent. Removing a line removes that override. Model traffic uses its own headers.
+
+With no explicit `Accept` under `[web-fetch-headers]`, an ordinary fetch requests Markdown first using the value in the commented example. A raw fetch uses the HTTP client's default. An explicit `Accept` applies to both modes. The client supplies the destination `Host` and protocol defaults. In Docker the defaults include `Accept: */*` and `Accept-Encoding: deflate, gzip, br, zstd`.
+
+For native Windows, leave `Accept-Encoding` unset or use `identity`, `gzip`, `deflate` or `gzip, deflate`. [WinHTTP handles compression negotiation](https://learn.microsoft.com/en-us/windows/win32/winhttp/option-flags#winhttp_option_decompression) and can change how this header appears on the wire.
+
+**Keep secrets out of both tables.** The settings file is tracked and every destination for a tool receives its headers. KeebCode reserves `Host`, `Content-Length` and `Transfer-Encoding` for the transport and rejects `Authorization`, `Proxy-Authorization` and `Cookie`. Each table accepts up to 100 distinct names (case-insensitive, up to 256 bytes each) and nonblank, single-line printable ASCII strings up to 16 KiB each. Use double quotes around names containing punctuation such as a dot.
+
+KeebCode reads one results page from the responding engine and decodes wrapped links locally. The model receives up to 10 unique results in one list, capped at 8 KiB (about 2,048 estimated tokens) or the smaller tool budget. Descriptions use at most 240 UTF-8 bytes each. KeebCode marks cuts with `…` and shortens descriptions before dropping hits. Titles and URLs stay intact. Changes to either engine’s HTML can prevent extraction.
+
+Fetch accepts exact HTTP(S) result URLs with ordinary DNS names on standard ports. Each call makes one GET and reports redirects as errors. KeebCode passes Markdown and other UTF-8 text through. For HTML it extracts the main text locally, retaining headings, paragraphs, list items, table rows and code blocks. It removes common menus, hidden elements, styles and scripts. A page that relies on JavaScript can be incomplete.
+
+For source inspection or HTML over 4 MiB, ask the model to use `"raw": true`. This returns the original decoded UTF-8 response, including markup. A `PARTIAL` result gives the next byte offset in the chosen representation. Each continuation repeats the GET with the same mode, so changing the page or request headers can shift the boundary.
+
+In the [documentation comparison](evals/web-search-20270101/report.md#readable-fetch-comparison), all eleven pages fit in one readable result at a 39,000-byte budget. Two fit as raw HTML.
 
 **Shell approval starts on** at launch, on `/new` and when resuming another conversation. Use `/approve`, `/approve on` or `/approve off` even during streaming, tool execution or review. The setting changes immediately for upcoming model shell calls, including later calls in the same batch. A command already awaiting a decision still needs one. A running command continues. With approval off, the footer shows **Shell auto**. This local control never enters the message queue or model input. Text typed into a denial reason or summary guidance remains part of that field.
 
@@ -243,6 +288,8 @@ On the phone, review the highlighted command and tap **Approve once** or **Deny*
 | write | Create a file and missing parent directories, or overwrite an existing text file. |
 | edit | Replace one unique exact string in the current file. An empty replacement deletes that text. |
 | search | Literal single-line text with absolute file paths, line numbers and nearby lines. Reports skipped binary files and files over 16 MiB. |
+| web_search | With Web enabled, search DuckDuckGo for `query`, falling back to Bing if blocked. Return up to 10 distinct results in order with an `OK results=N` header and one JSON object per line containing the title, URL and description. |
+| web_fetch | With Web enabled, GET a `url` returned by web_search in this session. Default to readable text. Set `raw` to true for source. For PARTIAL, keep the same mode and pass `next_byte_offset` as `byte_offset`. |
 | find | Match file basenames with * and ?. Returns absolute file paths. Both find and search support a starting path and a match offset for paging. |
 | list | Show immediate entries as absolute paths, including dotfiles, under an optional path. Defaults to the workspace root. Directories come first with a trailing slash. PARTIAL gives the next zero-based entry offset and total count. |
 | shell | Review each command by default, then run Bash with `pipefail`. Stream combined stdout and stderr and show exit status. Optional positive integer `timeout_seconds` applies only to this call. |

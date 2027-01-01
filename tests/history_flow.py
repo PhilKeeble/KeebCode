@@ -39,7 +39,7 @@ def exercise_history(server, terminal):
         settings = config / "config" / "settings.toml"
         settings.write_text(
             '[history]\nenabled = true\nflush_interval_ms = 25\n'
-            '[tools]\nenabled = ["read","shell","edit"]\n'
+            '[tools]\nenabled = ["read","shell","edit","web_search","web_fetch"]\n'
             '[prompts]\ncompaction = "fixture summary"\n')
         (config / "config" / "models.toml").write_text(
             '[general]\nmodel = "test"\n'
@@ -69,7 +69,7 @@ def exercise_history(server, terminal):
         with terminal(home, 145) as (master, child, wait_for, startup):
             assert f"Loaded SYSTEM.md as system (~{prompt_cost} tokens)".encode() in startup
             assert b"Loaded AGENTS.md as system (~12 tokens)" in startup
-            assert b"Tools Loaded - [read], [shell], [edit]" in startup
+            assert b"Tools Loaded - [read], [shell], [edit], [web_search], [web_fetch]" in startup
             assert b"Skills Loaded - none" in startup
             assert f"Context ~{prompt_cost + 12}/32768".encode() in startup
             agents.write_text("Replacement rules")
@@ -125,6 +125,8 @@ def exercise_history(server, terminal):
             wait_for(b"A accept")
             os.write(master, b"a")
             wait_for(b"Compaction applied")
+            submit("/web")
+            wait_for(b"Web tools disabled")
             os.write(master, b"\033[Z")
             wait_for(b"Plan mode")
             submit("unfinished question")
@@ -143,6 +145,7 @@ def exercise_history(server, terminal):
                     assert messages[:len(prefix)+2] == prefix + [task, pin]
             assert server.requests[4]["messages"][-1]["content"] == "fixture summary"
             assert "tools" not in server.requests[4]
+            assert [t["function"]["name"] for t in server.requests[5]["tools"]] == ["read"]
             assert server.requests[5]["messages"][len(prefix)+2] == {"role": "assistant", "content": "hand off"}
             submit("/mark separate session")
             wait_for(b"separate session")
@@ -160,6 +163,8 @@ def exercise_history(server, terminal):
         agents.unlink()
         personal.unlink()
         log = events(original)
+        assert log[0]["state"]["web"] is True
+        assert [e["state"]["web"] for e in log if e["type"] == "state"][-1] is False
         kinds = [e["type"] for e in log]
         for kind in ("session_start", "pin", "mark", "thinking", "output", "diff", "tool_batch",
                      "tool_call", "tool_result", "preview", "accept", "error", "turn_end", "session_end"):

@@ -144,7 +144,7 @@ Json Remote::snapshot(const Json& req, const Controller& app, const Suggestions&
                 {"queueRow",queue.row},{"queueOffset",queue.offset},
                 {"view",screen},{"history",bool(b)},{"items",std::move(items)},{"staged",std::move(staged)},
                 {"selection",b ? b->selected : menu.selected()},{"preview",std::move(previews)},{"stream",stream},
-                {"mode",app.mode_name()},{"zword",app.zword_active()},
+                {"mode",app.mode_name()},{"zword",app.zword_active()},{"web",app.web_active()},
                 {"model",profile.name},{"effort",profile.thinking},
                 {"busy",app.busy()},{"status",status},{"usage",app.status(200)},
                 {"message",b ? b->error : app.shell_status(160)}};

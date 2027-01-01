@@ -233,6 +233,8 @@ struct Reader {
                     result.question.reset();
                 }
                 session.show_result(call.name, e.at("success").boolean() ? Kind::Success : Kind::Failure, text());
+                if (call.name == "web_search" && e.at("success").boolean())
+                    web::remember(result.web_links, text());
                 session.result(index, text());
             }
         } else if (type == "pin") {

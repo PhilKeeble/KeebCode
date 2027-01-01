@@ -14,7 +14,7 @@ const char* event_type(Kind kind) {
 
 void Controller::begin_history() {
     if (journal_.active() || !settings_.history.enabled) return;
-    auto state = session_state(settings_, mode_name(), schemas_counted_, bool(zword_));
+    auto state = session_state(settings_, mode_name(), schemas_counted_, bool(zword_), web_enabled_);
     for (const auto& file : session_.instructions())
         state[file.name == "SYSTEM.md" ? "system_md" : "agents_md"] = file.text;
     journal_.begin(settings_.history, std::move(state));
@@ -27,7 +27,8 @@ void Controller::begin_history() {
 }
 
 void Controller::record_state(bool reset) {
-    journal_.event("state", {{"summary_attempted", summary_attempted_}, {"state", session_state(settings_, mode_name(), schemas_counted_, bool(zword_))},
+    journal_.event("state", {{"summary_attempted", summary_attempted_},
+        {"state", session_state(settings_, mode_name(), schemas_counted_, bool(zword_), web_enabled_)},
         {"reset", reset}, {"totals", usage_json(tokens_.current())}});
 }
 
@@ -61,7 +62,8 @@ void Controller::resume_history(Replay& saved) {
         last = replay(saved.position.path, saved.position.request).request;
     Journal next(directory_);
     const bool reconnect_zword = state.contains("zword_mcp") && state.at("zword_mcp").boolean();
-    auto current = session_state(config, mode.c_str(), saved.counted, reconnect_zword);
+    const bool web_enabled = state.contains("web") && state.at("web").boolean();
+    auto current = session_state(config, mode.c_str(), saved.counted, reconnect_zword, web_enabled);
     auto catalog = load_catalog(config.tools);
     const bool reset = current.at("enabled_tools") != state.at("enabled_tools") ||
                        saved.last_catalog != catalog.text;
@@ -69,6 +71,8 @@ void Controller::resume_history(Replay& saved) {
     journal_.close(tokens_.current());
     journal_ = std::move(next);
     approvals_enabled_ = true;
+    web_enabled_ = web_enabled;
+    web_.links = std::move(saved.web_links);
     zword_.reset();
     turn_mcp_definitions_.clear();
     settings_ = std::move(config);

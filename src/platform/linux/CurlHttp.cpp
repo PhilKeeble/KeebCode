@@ -98,7 +98,7 @@ std::size_t receive_body(char* data, std::size_t size, std::size_t count, void* 
         if (transfer.response.status < 200 || transfer.response.status >= 300) {
             transfer.error_body.append(data, std::min(length, max_error - transfer.error_body.size()));
         } else {
-            transfer.sink({data, length});
+            transfer.sink(transfer.response, {data, length});
         }
         return length;
     } catch (...) {
@@ -107,22 +107,15 @@ std::size_t receive_body(char* data, std::size_t size, std::size_t count, void* 
     }
 }
 
-void check_header(const std::string& name, const std::string& value) {
-    if (name.empty() || name.size() > 256 || value.size() > 16384)
-        throw std::runtime_error("Invalid HTTP request header");
-    for (unsigned char ch : name)
-        if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
-              (ch >= '0' && ch <= '9') || ch == '-'))
-            throw std::runtime_error("Invalid HTTP request header");
-    for (unsigned char ch : value)
-        if (ch == '\r' || ch == '\n' || ch == 0) throw std::runtime_error("Invalid HTTP request header");
-}
-
 struct Attached {
     CURLM* multi;
     CURL* easy;
     ~Attached() { curl_multi_remove_handle(multi, easy); }
 };
+}
+
+void validate_accept_encoding(const std::string&) {
+    // libcurl allows an arbitrary explicit field while keeping content decoding enabled.
 }
 
 Response perform(const Request& request, std::stop_token stop, const Sink& sink) {
@@ -139,6 +132,10 @@ Response perform(const Request& request, std::stop_token stop, const Sink& sink)
     option(easy.get(), CURLOPT_FOLLOWLOCATION, 0L);
     option(easy.get(), CURLOPT_NOSIGNAL, 1L);
     option(easy.get(), CURLOPT_CONNECTTIMEOUT, 8L);
+    if (request.anonymous) {
+        option(easy.get(), CURLOPT_DISALLOW_USERNAME_IN_URL, 1L);
+        option(easy.get(), CURLOPT_TIMEOUT, 20L);
+    }
     option(easy.get(), CURLOPT_ACCEPT_ENCODING, "");
     option(easy.get(), CURLOPT_HEADERFUNCTION, &receive_header);
     option(easy.get(), CURLOPT_HEADERDATA, &transfer);
@@ -147,7 +144,7 @@ Response perform(const Request& request, std::stop_token stop, const Sink& sink)
 
     std::unique_ptr<curl_slist, decltype(&curl_slist_free_all)> headers(nullptr, &curl_slist_free_all);
     for (const auto& [name, value] : request.headers) {
-        check_header(name, value);
+        validate_header(name, value);
         const auto line = name + ": " + value;
         auto next = curl_slist_append(headers.get(), line.c_str());
         if (!next) throw std::bad_alloc();
@@ -189,8 +186,7 @@ Response perform(const Request& request, std::stop_token stop, const Sink& sink)
         throw std::runtime_error(std::string("HTTP transport: ") +
             (transfer.error[0] ? transfer.error : curl_easy_strerror(message->data.result)));
     if (transfer.response.status < 200 || transfer.response.status >= 300)
-        throw std::runtime_error("HTTP " + std::to_string(transfer.response.status) +
-            (transfer.error_body.empty() ? "" : ": " + transfer.error_body));
+        throw StatusError(transfer.response.status, transfer.error_body, request.anonymous);
     return std::move(transfer.response);
 }
 }

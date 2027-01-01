@@ -35,7 +35,8 @@ add_library(keeb_core STATIC
   src/providers/Chat.cpp
   src/mcp/Client.cpp
   src/tools/Registry.cpp src/tools/Files.cpp src/tools/Browse.cpp src/tools/Diff.cpp src/tools/SkillRead.cpp
-  src/tools/Shell.cpp src/tools/Tools.cpp)
+  src/tools/Shell.cpp src/tools/Tools.cpp src/tools/Search.cpp src/tools/SearchHtml.cpp src/tools/Web.cpp
+  src/tools/Html.cpp src/tools/PageText.cpp)
 target_include_directories(keeb_core PUBLIC src)
 target_compile_definitions(keeb_core PUBLIC KEEBCODE_VERSION="${PROJECT_VERSION}-dev")
 target_link_libraries(keeb_core PUBLIC ${HOST_LIBRARIES})

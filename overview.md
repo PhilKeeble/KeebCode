@@ -58,6 +58,7 @@ Use a true black fullscreen background. Highlight the assistant and headings in 
 | /models | Select a profile with Up/Down and Enter. Esc cancels. Keep completed context, recount and warn on overflow. |
 | /context, /new, /reload, /help | Local session controls. /new starts a separate conversation |
 | /history | View and resume saved project sessions |
+| /web | Toggle the configured web tools between turns. Both are on by default. |
 | /approve | Toggle approval for subsequent model shell calls at any time. Accept an explicit on or off |
 | /mark TEXT | Annotate the current request locally, including during streaming |
 | /pin TEXT | Insert a protected user message immediately after the task and any earlier pins |
@@ -108,7 +109,7 @@ Treat factual accuracy and retention of critical detail as ongoing quality goals
 
 ## Tools and container commands
 
-Execute exposes the enabled subset of read, read_skill, write, edit, search, find, shell, list and ask_user in settings.toml, except that a connected Zword MCP removes the model shell until `/zword` disables it. Plan restricts that subset to read, read_skill, search, find, list and ask_user. New tools require an explicit read-only designation to qualify for Plan. Use the same permissions for model requests and execution throughout a turn. Allow unlimited tool rounds per turn, subject to the context window and cancellation. Keep result size limits for tools other than read_skill. Only apply a shell time limit if the model specifies timeout_seconds for that call. Switch modes locally between turns without injecting instructions or removing history. The user's own ! commands remain available in both modes, including commands that change files.
+Execute exposes the enabled subset of read, read_skill, write, edit, search, find, shell, list, ask_user, web_search and web_fetch in settings.toml, except that a connected Zword MCP removes the model shell until `/zword` disables it. Plan restricts that subset to read, read_skill, search, find, list, ask_user, web_search and web_fetch. New tools require an explicit read-only designation to qualify for Plan. Use the same permissions for model requests and execution throughout a turn. Allow unlimited tool rounds per turn, subject to the context window and cancellation. Keep result size limits for tools other than read_skill. Only apply a shell time limit if the model specifies timeout_seconds for that call. Switch modes locally between turns without injecting instructions or removing history. The user's own ! commands remain available in both modes, including commands that change files.
 
 Disabled definitions cost no new context. Preview incoming tool arguments and execute completed calls in order, then return an assistant message with the calls and one matching tool result per ID. Show each action, result, error, command output and write or edit diff. Give the model explicit partial results with continuation offsets. Keep large reads bounded using the window, remaining space and result budget. See [tool controls and limits](README.md#tools-and-commands).
 
@@ -125,6 +126,24 @@ Start child shells with NO_COLOR=1 and TERM=dumb. Remove remaining ANSI colour a
 Show a live command preview, elapsed time and any foreground timeout above the transcript. Supervise each call independently. Esc and timeout stop only that call's tree. Background processes can outlive the launching shell within this TUI instance. Show their activity and completion, keep their late output local to the display and originating journal, and end them when KeebCode exits. Changing modes or conversations leaves running processes intact. Keep background output separate from later tool results. Never recreate processes from history.
 
 Treat the Ubuntu container as an extensible work environment. The one Dockerfile installs both build and agent runtime tools. Python, pytest, native C/C++ builds and tests, 64-bit MinGW-w64 cross-compilation and [common shell commands](README.md#build-and-test-inside-keebcode) are available through the existing shell. Use Binutils, strace, GDB and the Zword CLI to inspect and debug project builds offline.
+
+### Web tools proof of concept
+
+List `web_search` and `web_fetch` in `tools.enabled` by default. Start with Web on at launch and on `/new`. In Plan or Execute, `/web` toggles only the web tools still listed in settings, preserving their order. Apply the current list on reload and resume. Show Web as active on the terminal and phone only when at least one configured web tool is available. Save the session toggle in the journal, restore it on resume and keep it through mode changes, reload and compaction. Clear the session's links on `/new`. Use the ordinary tool permission snapshot, result budget, cancellation, display and history paths. No new prompt. Omit disabled definitions and keep every summary request tool-free.
+
+Use the selected host HTTP backend directly from C++ for anonymous GETs. Send no model credentials and follow no redirects. Neither tool uses a browser, executes scripts or invokes a shell.
+
+Read `[web-search-headers]` and `[web-fetch-headers]` independently from `settings.toml` in declaration order. The repository supplies `User-Agent = "KeebCode/0.1"` in both tables. Apply search headers to both engines and fetch headers to every page GET, including continuations. The transport supplies the destination and protocol defaults. Validate at startup and on `/reload`. Allow up to 100 case-insensitively distinct HTTP field names per table of up to 256 bytes and nonblank printable ASCII string values of up to 16 KiB. Reserve routing and message framing. Reject authorization and cookie fields because a table can cover multiple hosts. Match WinHTTP compression flags to a supported `Accept-Encoding` override and reject unsupported values on Windows. Keep web settings out of model requests and tool definitions.
+
+`web_search` takes only a query. Start each call with one GET to `https://html.duckduckgo.com/html/`. Only a recognized CAPTCHA, HTTP 403 or HTTP 429 triggers a single Bing GET with the same query. Show the reason and fallback locally before that request. Keep the notice out of model context. Never submit challenge forms or request another results page. Empty or short results, unrelated errors and cancellation do not trigger Bing.
+
+Set the minimum time between searches per running instance with `tools.web_search_interval_seconds` (whole seconds, default 20, zero disables waiting). Use a monotonic clock to measure from the preceding valid search start, even if it failed. Retain that start time across chat and mode changes, reloads, Web toggles and history resume. Recalculate the next wait using the current interval. Wait in the cancellable worker and report the remaining time locally. Cancelling a wait does not advance the timer. Keep it out of saved history state. Neither the Bing fallback nor `web_fetch` waits for a search interval.
+
+Decode both engines’ wrapped URLs locally. Return a single ranked list of up to 10 distinct organic results with titles, URLs and descriptions. Report the actual count and omit search pagination. Keep descriptions within 240 UTF-8 bytes each, including the ellipsis on clipped text. Respect the lower of 8 KiB and the ordinary result budget after JSON escaping. Shorten descriptions before reducing the number of hits. Keep each returned title and URL intact.
+
+`web_fetch` accepts a URL returned in this conversation, an optional byte offset and an optional boolean `raw`. Make one GET. Unless a fetch header overrides it, prefer Markdown in the default mode. Use Content-Type to recognize HTML and XHTML, checking the start of the body only if the type is missing. Parse up to 4 MiB of decoded HTML locally. Preserve useful structure and code, skip boilerplate, and pass Markdown and other UTF-8 text through. For empty extractions and oversized HTML, suggest `raw=true`. Raw mode skips both the implicit Markdown preference and parsing.
+
+Continue with a fresh GET and the same `raw` setting when the result budget is exhausted. The next byte offset refers to the selected output after any HTML conversion. Only successful recorded search results grant fetchable links. Restore those links without network activity on resume, even after compaction. Keep historical requests and results verbatim.
 
 ### On-demand MCP
 
@@ -148,7 +167,6 @@ The PowerShell launcher accepts `--remote`. Only this launch publishes TCP `0.0.
 
 ## Later capabilities
 
-- **Web search.** The host HTTP contract can make HTTPS requests, but there is no web-search tool or search-engine integration. Discuss how to query search engines and process results. Test relevance against known documentation pages, reject unusable links and measure errors, latency and context cost before choosing a design. Review the exact model-facing schema and result format with the user before implementation.
 - **Additional modes.** Discuss capabilities for research separately. Retain Plan and Execute as the current choices.
 - **Knowledge.** Revisit retrieval only on a new request. Keep the existing research library separate.
 - **Phone verification.** Verify the address, port binding and mobile keyboard on the actual deployment network.

@@ -57,6 +57,7 @@ public:
     bool decide_shell(bool approve, const std::string& reason = {});
     const std::optional<std::string>& waiting_question() const { return question_; }
     bool zword_active() const { return bool(zword_); }
+    bool web_active() const { return web_enabled_ && has_web_tools(settings_.tools); }
     bool executing() const { return execution_.has_value(); }
     std::string shell_status(int width) const;
     std::span<const std::string> queue() const {
@@ -177,6 +178,8 @@ private:
     Json::Array turn_mcp_definitions_;
     std::unique_ptr<mcp::Client> zword_;
     bool connecting_zword_ = false;
+    bool web_enabled_ = true;
+    web::State web_;
     Session session_;
     SkillCatalog catalog_;
     std::vector<Skill> staged_;

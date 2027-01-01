@@ -1,7 +1,9 @@
 #include "config/Settings.hpp"
 #include "config/Toml.hpp"
+#include "host/Http.hpp"
 #include "tools/Registry.hpp"
 #include <algorithm>
+#include <set>
 #include <stdexcept>
 #include <type_traits>
 
@@ -28,6 +30,33 @@ std::vector<std::string> names(const Table& table, const std::string& key) {
             std::ranges::find(result, item.string()) != result.end())
             throw Error("Expected distinct, non-empty names for " + key);
         result.push_back(item.string());
+    }
+    return result;
+}
+
+http::Headers web_headers(const Tables& app, const std::string& key) {
+    const auto it = app.find(key);
+    if (it == app.end()) return {};
+    const auto& table = it->second;
+    const auto section = "[" + key + "]";
+    if (table.keys().size() > 100) throw Error(section + " accepts up to 100 headers.");
+    http::Headers result;
+    std::set<std::string> seen;
+    for (const auto& name : table.keys()) {
+        if (!http::valid_header_name(name)) throw Error("Invalid HTTP field name in " + section + ".");
+        const auto lower = http::lowercase_token(name);
+        if (!seen.insert(lower).second) throw Error("Duplicate " + section + " field " + name);
+        // These settings are shared across hosts. Keep routing, framing and credentials out.
+        if (lower == "host" || lower == "content-length" || lower == "transfer-encoding" ||
+            lower == "authorization" || lower == "proxy-authorization" || lower == "cookie")
+            throw Error("Cannot set " + name + " in " + section + " for anonymous GETs.");
+        const auto& value = table.at(name);
+        if (!value.is_string() || value.string().size() > http::max_header_value_bytes ||
+            value.string().find_first_not_of(' ') == std::string::npos ||
+            std::ranges::any_of(value.string(), [](unsigned char c) { return c < 32 || c > 126; }))
+            throw Error(section + " " + name + " must be a nonblank printable ASCII string up to 16 KiB.");
+        if (lower == "accept-encoding") http::validate_accept_encoding(value.string());
+        result.emplace_back(name, value.string());
     }
     return result;
 }
@@ -87,6 +116,12 @@ Settings load_settings(const std::filesystem::path& directory) {
     for (const auto& name : options.enabled) tool_spec(name);
     options.max_result_bytes = read(tools, "max_result_bytes", options.max_result_bytes);
     options.search_context = read(tools, "search_context", options.search_context);
+    options.web_search_interval_seconds = read(tools, "web_search_interval_seconds",
+                                               options.web_search_interval_seconds);
+    if (options.web_search_interval_seconds < 0)
+        throw Error("tools.web_search_interval_seconds must be nonnegative.");
+    options.web_search_headers = web_headers(app, "web-search-headers");
+    options.web_fetch_headers = web_headers(app, "web-fetch-headers");
     if (options.max_result_bytes < 512 || options.max_result_bytes > 1048576 ||
         options.search_context < 0 || options.search_context > 50)
         throw Error("Invalid tool limits in settings.toml");

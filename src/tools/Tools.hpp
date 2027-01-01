@@ -3,6 +3,7 @@
 #include "core/Skills.hpp"
 #include "config/Settings.hpp"
 #include "data/Json.hpp"
+#include "tools/Web.hpp"
 #include <functional>
 #include <optional>
 #include <stop_token>
@@ -29,5 +30,6 @@ std::string read_skill_text(const Json& args, const SkillCatalog& catalog,
                             const std::filesystem::path& root, std::stop_token stop = {});
 Result run_tool(const Call& call, const ToolSettings& settings, std::size_t limit,
                 std::stop_token stop, const Display& show, ShellProcess& process,
-                const SkillCatalog& catalog, const std::filesystem::path& skills_root);
+                const SkillCatalog& catalog, const std::filesystem::path& skills_root,
+                web::State& web_state);
 }

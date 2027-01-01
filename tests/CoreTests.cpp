@@ -8,7 +8,10 @@
 #include "ui/Transcript.hpp"
 #include "ui/DiffView.hpp"
 #include "tools/Tools.hpp"
+#include "tools/Html.hpp"
+#include "tools/Search.hpp"
 #include "core/Skills.hpp"
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include "ui/WindowsInput.hpp"
@@ -42,6 +45,193 @@ void must_fail(F action) {
     throw std::runtime_error("Expected failure");
 }
 
+void web_tools() {
+    ToolSettings configured;
+    configured.enabled = {"web_search", "web_fetch"};
+    const auto enabled = tools_for_mode(configured, Mode::Plan, true, true);
+    check(enabled.enabled == std::vector<std::string>{"web_search", "web_fetch"}, "Web tools in Plan");
+    check(tools_for_mode(configured, Mode::Execute, false, false).enabled.empty(), "Disabling Web removes both tools");
+    check(tools_for_mode({}, Mode::Execute, false, true).enabled.empty(), "Web cannot add unlisted tools");
+    configured.enabled = {"web_fetch", "read", "web_search", "write"};
+    check(tools_for_mode(configured, Mode::Plan, false, true).enabled ==
+          std::vector<std::string>{"web_fetch", "read", "web_search"}, "Plan keeps configured order");
+    check(tools_for_mode(configured, Mode::Plan, false, false).enabled ==
+          std::vector<std::string>{"read"}, "Plan and Web filters compose");
+    must_fail([&] { arguments({}, "web_search", R"({"query":"x"})"); });
+    must_fail([&] { arguments(enabled, "web_search", R"({"query":"x","offset":0})"); });
+    must_fail([&] { arguments(enabled, "web_search", R"({"query":"x","web_search_interval_seconds":0})"); });
+    must_fail([&] { arguments(enabled, "web_fetch", R"({"url":"x","byte_offset":1.5})"); });
+    must_fail([&] { arguments(enabled, "web_fetch", R"({"url":"x","headers":{}})"); });
+    check(arguments(enabled, "web_fetch", R"({"url":"x","raw":true})").at("raw").boolean(),
+          "Fetch accepts a raw boolean");
+    for (const auto* bad : {"1", "null", "\"false\"", "[]", "{}"})
+        must_fail([&] { arguments(enabled, "web_fetch", std::string(R"({"url":"x","raw":)") + bad + "}"); });
+    check(web::encoded_query("C++ #1 & é") == "C%2B%2B%20%231%20%26%20%C3%A9", "Query encoding");
+    must_fail([] { web::encoded_query("  \t"); });
+    must_fail([] { web::encoded_query(std::string(2049, 'q')); });
+    for (const auto* bad : {"file:///etc/passwd", "http://a@b.org/", "http://localhost", "http://127.0.0.1/",
+                            "http://[::1]/", "https://evil.example\\@example.org", "https://bad.example\r\n",
+                            "http://test.LOCAL", "https://host.docker.internal/", "http:///no-host",
+                            "https://-bad.example/", "http://bad..example/", "http://a.example:443"})
+        check(!web::usable_url(bad), "Reject an unusable search destination");
+    web::State state;
+    std::stop_source cancel;
+    std::string notice;
+    auto search = [&](const std::string& query) {
+        auto cancel_wait = [&](const std::string& message) {
+            notice += message;
+            cancel.request_stop();
+        };
+        web::search(state, Json{{"query", query}}, enabled, 512, cancel.get_token(), cancel_wait);
+    };
+    must_fail([&] { search("   "); });
+    check(!state.last_search && notice.empty(), "Invalid queries do not reserve a search interval");
+    const auto previous = std::chrono::steady_clock::now();
+    state.last_search = previous;
+    must_fail([&] { search("cancel in wait"); });
+    check(state.last_search == previous && notice.starts_with("Waiting up to ") &&
+          notice.find("Bing") == std::string::npos, "Cancelling a wait neither extends it nor starts Bing");
+    notice.clear();
+    must_fail([&] { search("already cancelled"); });
+    check(state.last_search == previous && notice.empty(), "Cancelled search does not wait or fall back");
+}
+
+void readable_html() {
+    using web::html::readable;
+    check(web::html::looks_like_html("\xef\xbb\xbf  <!--generated-->\n<!DOCTYPE HTML>"), "Sniff HTML");
+    check(!web::html::looks_like_html("if (x < y)"), "Ordinary text is not HTML");
+    check(web::html::looks_like_html("<DIV class='doc'>") &&
+          !web::html::looks_like_html("<htmlish>"), "Only sniff actual HTML tags");
+    auto doc = R"html(<!doctype html><HTML><head><title>Skip</title>
+        <STYLE>h1 { color: red }</STYLE></head><body>
+        <nav>navigation</nav><div>other</div><MAIN role="main">
+        <script>if (a < b) fake = '<h1>Injected</h1>';</script>
+        <h1>Example<a class="headerlink">#</a></h1><!-- Removed -->
+        <p data-label="a > b">std::<b>vector</b>&lt;T&gt; &amp; &#x1f310;</p>
+        <div hidden>hidden</div><section aria-hidden="true">hidden</section>
+        <aside>unrelated</aside><form>log in</form><template>ignored</template>
+        <svg><path d="irrelevant"/></svg>
+        <ul><li>One</li><li><a href="/path">Two</a></li></ul>
+        <table><tr><th>Key</th><th>Value</th></tr>
+          <tr><td>A</td><td><p>B &amp; C</p></td></tr></table>
+        <pre><code><span>if</span> (x &lt; y) {
+    run();
+}</code></pre></MAIN><footer>copyright</footer></body></HTML>)html";
+    check(readable(doc) == "# Example\n\nstd::vector<T> & 🌐\n\n- One\n- Two\n\nKey | Value\nA | B & C"
+                           "\n\n```\nif (x < y) {\n    run();\n}\n```", "Readable HTML structure and code");
+    check(readable("<p>Before</p><DIV ROLE=main><p>One<br>Two</p></div>After") == "One\nTwo",
+          "Prefer case-insensitive main landmarks");
+    check(readable("Outside<article>First</article><article>Second</article>Tail") == "First\n\nSecond",
+          "Retain multiple articles");
+    check(readable("<div id=content>Other topics<div id=main><h2>Syntax</h2>"
+                   "<section id=site-user-feedback-footer>Rate this</section>"
+                   "<table><tr><td>One</td><td></td><td>Three</td><td></td></tr>"
+                   "<tr><td><pre>int x;</pre></td><td>Note</td></tr></table></div></div>") ==
+          "## Syntax\n\nOne |  | Three\n```\nint x;\n```\nNote", "Keep code fences separate from table cells");
+    check(readable("<html><head><title>Title</title></head><body>Read  <b>this</b> &lt;b&gt; "
+                   "x < 3<!-- hidden --> <script>bad") == "Read this <b> x < 3", "Body and unclosed script");
+    check(readable("<div id='content'><h2>Heading</h2><pre>   indented\n") ==
+          "## Heading\n\n```\n   indented\n```", "Unclosed pre retains indent");
+    check(readable("<script>not text</script><style>hidden</style>").empty(), "No page text");
+    check(readable("<article><svg/><style/><a data-contenteditbtn>Edit</a><span hidden=\"\">noise</span>"
+                   "<p>std::&lt;&amp;&#x3e;</p></article>") == "std::<&>", "Skip controls and decode once");
+    check(readable("<div><div>Intro<script>let x='</scripted>fake';</SCRIPT><p>Text</p>") ==
+          "Intro\n\nText", "A raw text end tag needs a matching name");
+    std::string deep;
+    for (int i = 0; i < 260; ++i) deep += "<div>";
+    check(readable(deep + "too deep").empty(), "Nesting is bounded");
+    std::stop_source cancelled;
+    cancelled.request_stop();
+    must_fail([&] { readable(doc, cancelled.get_token()); });
+}
+
+void duckduckgo_results() {
+    std::string html = R"html(
+        <a class="result__a" href="https://nav.example/">Navigation</a>
+        <div class="result web-result result--ad">
+          <a class="result__a" href="https://ad.example/">Ad</a></div>
+        <div class="result"><a class="result__a" href="//duckduckgo.com/l/?xuddg=https://x.example">Bad key</a></div>
+        <div class="result"><a class="result__a" href="//duckduckgo.com/l/?uddg=https://x.example/%G1">Bad escape</a></div>
+        <div class="result"><a class="result__a" href="/l/?uddg=https%3A%2F%2Fx.example%2F%00">NUL</a></div>
+        <div class="result"><a class="result__a" href="/l/?uddg=http%3A%2F%2Flocalhost%2F">Local</a></div>
+        <div class="result"><a class="result__a" href="https://broken.example/">No close</div>
+        <div class="result results_links results_links_deep web-result ">
+          <div class="links_main links_deep result__body">
+            <h2 class="result__title"><a rel="nofollow" class="result__a"
+               href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.org%2Fa%2Bb%3Fx%3D%2526%26y%3D1&amp;rut=abc">A <b>B</b></a></h2>
+            <div class="result__extras"><a class="result__url" href="https://other.example/">Ignore</a></div>
+            <a class="result__snippet" href="//duckduckgo.com/l/"> A&nbsp;&amp; <b>&#66;</b> &#x1F310; &lt;T&gt; </a>
+          </div></div>
+        <div class="result"><a class="result__a" href="https://example.org/a+b?x=%26&amp;y=1">Duplicate</a>
+          <a class="result__snippet">Discard this duplicate snippet</a></div>
+        <div class='web-result'><a href='https://duckduckgo.com/l/?rut=abc&amp;uddg=https%3a%2f%2fexample.org%2f' class='result__a'>Missing snippet</a></div>
+        <div class="result"><a data-href="https://ignored.example/" class="other result__a"
+          href="http://example.org/?a=1&amp;b=2">CAPTCHA challenge-form</a>
+          <a class="result__snippet">anomaly-modal__title</a></div>)html";
+    for (int i = 1; i <= 12; ++i)
+        html += "<div class=result><a class=result__a href='https://example.org/" + std::to_string(i) +
+                "'>Hit</a><a class=result__snippet>Snippet</a></div>";
+    const auto hits = web::duckduckgo_hits(html);
+    check(hits && hits->size() == 10 && hits->front().url == "https://example.org/a+b?x=%26&y=1" &&
+          hits->front().title == "A B" && hits->front().description == "A & B 🌐 <T>" &&
+          hits->at(1).url == "https://example.org/" && hits->at(1).description.empty() &&
+          hits->at(2).url == "http://example.org/?a=1&b=2" && hits->at(2).description == "anomaly-modal__title" &&
+          hits->back().url == "https://example.org/7" && hits->back().description == "Snippet",
+          "Ten distinct organic DuckDuckGo results with intact destinations and matched snippets");
+    const auto empty = web::duckduckgo_hits("<div class='no-results'><h1>No results</h1></div>");
+    check(empty && empty->empty(), "A no-match page is not a challenge");
+    check(!web::duckduckgo_hits("<form action='/anomaly.js' id='challenge-form'></form>") &&
+          !web::duckduckgo_hits("<div class=\"anomaly-modal__title\">Please verify</div>"),
+          "Recognize DuckDuckGo challenge markup");
+    must_fail([] { web::duckduckgo_hits("<html>CAPTCHA challenge-form anomaly-modal</html>"); });
+    must_fail([] { web::duckduckgo_hits("<div class='result'><a class='result__a' href='https://x.example/'>"); });
+    must_fail([] { web::duckduckgo_hits("<div class='no-results'>\x80</div>"); });
+}
+
+void bing_results() {
+    std::string html = R"html(<li class="b_ad"><h2><a href="https://ad.example/">Ad</a></h2></li>
+        <li class="b_algo"><h2><a href="javascript:void(0)">Bad</a></h2></li>
+        <li class="b_algo"><h2><a href="/ck/a?u=a1!!!!">Broken</a></h2></li>
+        <li class="b_algo" data-id><h2><a target="_blank" href="https://www.bing.com/ck/a?!&amp;u=a1aHR0cHM6Ly9leGFtcGxlLm9yZy8&amp;ntb=1">A <strong>B</strong></a></h2>
+        <div class="b_caption"><p class="b_lineclamp2">A&nbsp;&amp; &#66; &#x1F310; &lt;T&gt;</p></div></li>
+        <li class="b_algo"><h2><a href="https://example.org/">Duplicate</a></h2></li>
+        <li class='b_algo other'><h2><a href='http://example.org/?a=1&amp;b=2'>Second</a></h2></li>)html";
+    for (int i = 1; i <= 12; ++i)
+        html += "<li class=b_algo><h2><a href='https://example.org/" + std::to_string(i) + "'>Hit</a></h2></li>";
+    const auto hits = web::bing_hits(html);
+    check(hits.size() == 10 && hits[0].url == "https://example.org/" && hits[0].title == "A B" &&
+          hits[0].description == "A & B 🌐 <T>" && hits[1].url == "http://example.org/?a=1&b=2" &&
+          hits[1].description.empty() && hits.back().url == "https://example.org/8",
+          "Ten distinct Bing results with decoded URLs and text");
+    check(web::bing_hits("<li class=\"b_no\">No results</li>").empty(), "Recognize no results");
+    must_fail([] { web::bing_hits("<html>Please solve this challenge</html>"); });
+    must_fail([] { web::bing_hits("<li class='b_algo'><h2><a href='https://x.example/'>"); });
+}
+
+void search_limits() {
+    check(web::search_result({}, 512) == "OK results=0", "No fabricated results");
+    std::vector<web::Hit> hits;
+    for (int i = 0; i < 11; ++i)
+        hits.push_back({"https://example.org/" + std::to_string(i), "Title", std::string(300, '"')});
+    hits.front().description = std::string(236, 'a') + "🌐 extra";
+    const auto clipped = web::search_result(hits, 16384);
+    check(clipped.starts_with("OK results=10\n{\"description\":\"" + std::string(236, 'a') + "…\""),
+          "Clip the description at a whole UTF-8 character with an ellipsis");
+    web::Links links;
+    const auto small = web::search_result(hits, 512);
+    web::remember(links, small);
+    check(small.size() <= 512 && links.size() > 1 && links.size() < 10 && links.contains(hits[0].url) &&
+          small.starts_with("OK results=" + std::to_string(links.size()) + "\n"),
+          "Return fewer complete hits under a small tool budget without a search continuation");
+    for (auto& hit : hits) hit.title = std::string(400, 't');
+    const auto bounded = web::search_result(hits, 16384);
+    links.clear();
+    web::remember(links, bounded);
+    check(bounded.size() <= 8192 && links.size() == 10 && !links.contains(hits.back().url) &&
+          bounded.starts_with("OK results=10\n") && bounded.find(hits.front().title) != std::string::npos,
+          "Count JSON escapes, keep complete titles and return only the first ten URLs");
+}
+
 void shell_output() {
     const std::string input = "\033[2K\033[38;5;27m╎\033[0m \033[48:2::1:2:3mtext\033[m\t[1]\r\n";
     for (std::size_t split = 0; split <= input.size(); ++split) {
@@ -69,11 +259,13 @@ void parsing() {
     std::istringstream input("[test]\r\nname = \"# label\" # comment\r\ncontext = 32_768\n"
                              "levels = [\"low\", \"high\"]\nprompt = \"\"\"\nline #1\n\"\"\"\n");
     auto table = parse_toml(input).at("test");
+    check(table.keys() == std::vector<std::string>{"name", "context", "levels", "prompt"},
+          "TOML keys retain their declaration order");
     check(table.at("name").string() == "# label" && table.at("context").integer() == 32768,
           "TOML comments and underscores");
     check(table.at("levels").array().size() == 2 && table.at("prompt").string() == "line #1\n",
           "TOML arrays and multiline text");
-    for (const auto* bad : {"a=1", "[a]\nx=1\nx=2", "[a]\nx=\"\"\"\n", "[a]\n[a]"}) {
+    for (const auto* bad : {"a=1", "[a]\nx=1\nx=2", "[a]\nx=1\n\"x\"=2", "[a]\nx=\"\"\"\n", "[a]\n[a]"}) {
         std::istringstream source(bad);
         must_fail([&] { parse_toml(source); });
     }
@@ -216,6 +408,9 @@ void profile_budget(const Profile& profile, const Compaction& c) {
 
 void configuration(const char* directory) {
     const auto settings = load_settings(directory);
+    check(settings.tools.web_search_headers.empty() && settings.tools.web_fetch_headers.empty(),
+          "No configured web headers when the tables are absent");
+    check(settings.tools.web_search_interval_seconds == 20, "Default web search interval");
     check(settings.current().endpoint == "https://router.example/v1" &&
           settings.current().api_key == "test-key", "Hosted profile settings");
     const auto wire = model_request(settings.current(), "POST", "/chat/completions", "{}");
@@ -224,21 +419,26 @@ void configuration(const char* directory) {
                                         {"Content-Type", "application/json"}},
           "Hosted request headers");
     auto tool_names = [&](Mode mode) {
-        const auto active = tools_for_mode(settings.tools, mode, false);
+        const auto active = tools_for_mode(settings.tools, mode, false, true);
         const auto request = Json::parse(request_body(settings.current(), {}, "Hello", &active));
         std::vector<std::string> names;
         for (const auto& item : request.at("tools").array())
             names.push_back(item.at("function").at("name").string());
         return names;
     };
-    check(tool_names(Mode::Execute) == std::vector<std::string>{"read", "read_skill", "write", "edit", "search", "find", "shell", "list", "ask_user"},
+    check(tool_names(Mode::Execute) == std::vector<std::string>{
+              "read", "read_skill", "write", "edit", "search", "find", "shell", "list", "ask_user",
+              "web_search", "web_fetch"},
           "Default Execute tools");
-    check(tool_names(Mode::Plan) == std::vector<std::string>{"read", "read_skill", "search", "find", "list", "ask_user"},
+    check(tool_names(Mode::Plan) == std::vector<std::string>{
+              "read", "read_skill", "search", "find", "list", "ask_user", "web_search", "web_fetch"},
           "Default Plan tools");
-    const auto with_zword = tools_for_mode(settings.tools, Mode::Execute, true);
-    check(with_zword.enabled == std::vector<std::string>{"read", "read_skill", "write", "edit", "search", "find", "list", "ask_user"},
+    const auto with_zword = tools_for_mode(settings.tools, Mode::Execute, true, true);
+    check(with_zword.enabled == std::vector<std::string>{
+              "read", "read_skill", "write", "edit", "search", "find", "list", "ask_user", "web_search", "web_fetch"},
           "Zword removes model shell only");
-    const auto schema = definitions(settings.tools).back();
+    const auto without_web = tools_for_mode(settings.tools, Mode::Plan, false, false);
+    const auto schema = definitions(without_web).back();
     check(schema == Json{{"type", "function"}, {"function", Json{
         {"name", "ask_user"},
         {"description", "Ask the user one clarifying question and pause until they answer. Use when an answer is needed to continue."},
@@ -274,7 +474,7 @@ void configuration(const char* directory) {
     })"), "NemoChonk exact request options");
     const auto with_tools = Json::parse(request_body(nemochonk, {}, "Hello", &settings.tools));
     check(with_tools.at("preserve_thinking") == true && with_tools.at("reasoning_effort") == "max" &&
-          with_tools.at("tools").array().size() == 9 && !with_tools.contains("tool_choice") &&
+          with_tools.at("tools").array().size() == settings.tools.enabled.size() && !with_tools.contains("tool_choice") &&
           !with_tools.contains("response_format"), "NemoChonk ordinary tool request");
     for (const auto& tool : with_tools.at("tools").array())
         check(!tool.at("function").contains("strict"), "Do not claim strict tool arguments");
@@ -1119,6 +1319,11 @@ int main(int argc, char** argv) try {
     std::setlocale(LC_CTYPE, "");
     check(argc == 2, "Pass configuration fixture directory");
     parsing();
+    web_tools();
+    readable_html();
+    duckduckgo_results();
+    bing_results();
+    search_limits();
     shell_output();
     editing();
     select_all();

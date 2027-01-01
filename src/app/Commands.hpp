@@ -15,6 +15,7 @@ inline constexpr Command commands[] = {
     {"/models",  "Choose a model profile"},
     {"/skill",   "Attach a Markdown skill to the next prompt"},
     {"/approve", "Toggle shell approval anytime or set on/off"},
+    {"/web",     "Toggle configured web tools (on by default)"},
     {"/zword",   "Toggle Zword MCP tools for this session"},
     {"/inspect", "View the latest request  F2"},
     {"/context", "Show conversation and token usage"},

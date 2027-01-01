@@ -77,7 +77,7 @@ void Controller::finish_generation(Update u) {
 }
 
 void Controller::select_turn_tools() {
-    turn_tools_ = tools_for_mode(settings_.tools, mode_, bool(zword_));
+    turn_tools_ = tools_for_mode(settings_.tools, mode_, bool(zword_), web_enabled_);
     turn_mcp_definitions_ = zword_ && mode_ == Mode::Execute ? zword_->definitions() : Json::Array{};
 }
 

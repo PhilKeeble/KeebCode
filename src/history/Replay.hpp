@@ -1,6 +1,7 @@
 #pragma once
 #include "core/MessageQueue.hpp"
 #include "history/Journal.hpp"
+#include "tools/Web.hpp"
 #include <optional>
 #include <string_view>
 
@@ -9,6 +10,7 @@ struct Replay {
     Position position;
     Json state;
     Session session;
+    web::Links web_links;
     Tokens tokens;
     std::string request;
     std::string last_catalog;

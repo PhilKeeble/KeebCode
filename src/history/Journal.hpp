@@ -10,7 +10,7 @@ using Steady = std::chrono::steady_clock;
 int elapsed_ms(Steady::time_point start);
 Json usage_json(Totals totals);
 Json session_state(const Settings& settings, const char* mode, bool schemas_counted,
-                   bool zword_mcp = false);
+                   bool zword_mcp, bool web);
 
 struct Position {
     std::filesystem::path path;

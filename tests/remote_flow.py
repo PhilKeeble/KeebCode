@@ -23,7 +23,7 @@ def setup(home, server):
     (config / "skills/Review.md").write_text("Review skill\n")
     (config / "config" / "settings.toml").write_text(
         '[history]\nenabled = true\nflush_interval_ms = 25\n'
-        '[tools]\nenabled = ["read","shell","edit"]\n'
+        '[tools]\nenabled = ["read","shell","edit","web_search","web_fetch"]\n'
         '[prompts]\ncompaction = "fixture summary"\n')
     (config / "config" / "models.toml").write_text(
         '[general]\nmodel = "test"\n'
@@ -113,6 +113,19 @@ def exercise(home, config, server):
         assert first["reset"] and "/remote" in first["commands"] and "/approve" in first["commands"]
         cursor = {k:first[k] for k in ("epoch", "row", "offset")}
         assert not poll(**cursor)["changes"]
+        assert "/web" in first["commands"] and first["web"]
+        assert not act("send", text="/web")["web"]
+        assert "error" in request(dict(op="send", text="/web", ticket=first["ticket"]))
+        assert act("send", text="/web")["web"]
+        settings = config / "config/settings.toml"
+        original = settings.read_text()
+        settings.write_text(original.replace(',"web_search","web_fetch"', ''))
+        assert not act("send", text="/reload")["web"]
+        unavailable = act("send", text="/web")
+        assert not unavailable["web"] and "No web tools configured." in text(unavailable)
+        settings.write_text(original)
+        assert act("send", text="/reload")["web"]
+        assert not server.requests
         assert act("mode")["mode"] == "Plan"
         assert "error" in request(dict(op="mode", ticket=first["ticket"]))
         assert act("mode")["mode"] == "Execute"
@@ -193,7 +206,7 @@ def exercise(home, config, server):
         assert act("accept")["view"] == "chat"
         wait(b"Compaction applied")
         state = act("send", text="/new")
-        assert not text(state) and poll(**cursor)["reset"]
+        assert state["web"] and not text(state) and poll(**cursor)["reset"]
         assert act("send", text="/history")["items"]
         assert act("open", index=0)["view"] == "session"
         state = act("resume")

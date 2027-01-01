@@ -10,7 +10,7 @@ namespace keeb {
 void probe(const Profile& profile, bool generate) {
     std::string model_list;
     http::perform(model_request(profile, "GET", "/models"), {},
-                  [&](std::string_view bytes) { model_list += bytes; });
+                  [&](const http::Response&, std::string_view bytes) { model_list += bytes; });
     const auto models = Json::parse(model_list);
     bool match = false;
     for (const auto& item : models.at("data").array()) {

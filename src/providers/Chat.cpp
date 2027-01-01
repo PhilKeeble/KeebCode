@@ -225,7 +225,7 @@ std::vector<Call> stream_chat(const Profile& profile, const std::string& body, s
         usage = decoder.usage();
     });
     http::perform(model_request(profile, "POST", "/chat/completions", body), stop,
-                  [&](std::string_view bytes) { sse.feed(bytes); });
+                  [&](const http::Response&, std::string_view bytes) { sse.feed(bytes); });
     sse.finish();
     return decoder.finish();
 }

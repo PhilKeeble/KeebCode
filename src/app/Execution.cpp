@@ -171,7 +171,7 @@ void Controller::run_queued() {
                 result = {!reply.error, std::move(reply.text)};
             } else result = current.limit
                 ? run_tool(current.call, turn_tools_, current.limit, stop, show, current.process,
-                           catalog_, directory_ / "skills")
+                           catalog_, directory_ / "skills", web_)
                 : keeb::command(current.call.arguments, std::nullopt, 0, stop, show, current.process);
             validate_utf8(result.text);
             if (current.limit && result.text.size() > current.limit)
@@ -199,6 +199,7 @@ void Controller::finish_tool(Update update, bool cancelled) {
     session_.show_result(label, update.kind, update.text);
     if (local) return;
     const bool success = update.kind == Kind::Success;
+    if (label == "web_search" && success) web::remember(web_.links, update.text);
     journal_.event("tool_result", {{"index", int(call_index_)}, {"text", update.text},
         {"name", label}, {"success", success}, {"cancelled", cancelled},
         {"duration_ms", duration}});

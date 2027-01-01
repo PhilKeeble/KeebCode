@@ -40,13 +40,14 @@ Json usage_json(Totals t) {
             {"context", double(t.context.tokens)}, {"context_estimated", t.context.estimated}};
 }
 
-Json session_state(const Settings& settings, const char* mode, bool counted, bool zword_mcp) {
+Json session_state(const Settings& settings, const char* mode, bool counted, bool zword_mcp, bool web) {
     const auto& p = settings.current();
     Json::Array tools;
     for (const auto& name : settings.tools.enabled) tools.emplace_back(name);
     return {{"enabled_tools", std::move(tools)}, {"profile", settings.selected}, {"model", p.model}, {"endpoint", p.endpoint},
             {"mode", mode}, {"thinking", p.thinking}, {"context_limit", p.context},
-            {"max_tokens", p.max_tokens}, {"schemas_counted", counted}, {"zword_mcp", zword_mcp}};
+            {"max_tokens", p.max_tokens}, {"schemas_counted", counted}, {"zword_mcp", zword_mcp},
+            {"web", web}};
 }
 
 Journal::Journal(const std::filesystem::path& config) {

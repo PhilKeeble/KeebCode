@@ -1,5 +1,6 @@
 #pragma once
 
+#include "host/Http.hpp"
 #include <filesystem>
 #include <map>
 #include <string>
@@ -27,6 +28,8 @@ struct ToolSettings {
     std::vector<std::string> enabled;
     int max_result_bytes = 131072;
     int search_context = 3;
+    int web_search_interval_seconds = 20;
+    http::Headers web_search_headers, web_fetch_headers;
 };
 
 struct HistorySettings {

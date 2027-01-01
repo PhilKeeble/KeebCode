@@ -33,15 +33,17 @@ void check(bool success, const char* action, std::stop_token stop) {
     win::failure(action);
 }
 
-void validate_header(const std::string& name, const std::string& value) {
-    if (name.empty() || name.size() > 256 || value.size() > 16384)
-        throw std::runtime_error("Invalid HTTP request header");
-    for (unsigned char ch : name)
-        if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
-              (ch >= '0' && ch <= '9') || ch == '-'))
-            throw std::runtime_error("Invalid HTTP request header");
-    for (unsigned char ch : value)
-        if (ch == '\r' || ch == '\n' || ch == 0) throw std::runtime_error("Invalid HTTP request header");
+// WinHTTP generates Accept-Encoding from the decompression flags, even when
+// the caller supplies a field. Match those flags to the configured encoding.
+constexpr DWORD default_compression = WINHTTP_DECOMPRESSION_FLAG_GZIP | WINHTTP_DECOMPRESSION_FLAG_DEFLATE;
+DWORD compression_flags(const std::string& value) {
+    const auto encoding = lowercase_token(value);
+    if (encoding == "identity") return 0;
+    if (encoding == "gzip") return WINHTTP_DECOMPRESSION_FLAG_GZIP;
+    if (encoding == "deflate") return WINHTTP_DECOMPRESSION_FLAG_DEFLATE;
+    if (encoding == "gzip, deflate" || encoding == "gzip,deflate" ||
+        encoding == "deflate, gzip" || encoding == "deflate,gzip") return default_compression;
+    throw std::runtime_error("WinHTTP supports Accept-Encoding values of identity, gzip, deflate or both compression formats.");
 }
 
 void collect_headers(HINTERNET request, Response& response, std::stop_token stop) {
@@ -77,6 +79,10 @@ void collect_headers(HINTERNET request, Response& response, std::stop_token stop
 }
 }
 
+void validate_accept_encoding(const std::string& value) {
+    (void)compression_flags(value);
+}
+
 Response perform(const Request& input, std::stop_token stop, const Sink& sink) {
     if (input.method != "GET" && input.method != "POST") throw std::runtime_error("Unsupported HTTP method");
     if (!input.url.starts_with("http://") && !input.url.starts_with("https://"))
@@ -98,7 +104,8 @@ Response perform(const Request& input, std::stop_token stop, const Sink& sink) {
     if (parts.dwExtraInfoLength) path.append(parts.lpszExtraInfo, parts.dwExtraInfoLength);
     if (path.empty()) path = L"/";
 
-    Internet session(WinHttpOpen(L"KeebCode/0.1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+    // Web requests supply their own User-Agent through the shared headers.
+    Internet session(WinHttpOpen(input.anonymous ? nullptr : L"KeebCode/0.1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                                  WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
     if (!session.handle) win::failure("Open HTTP session");
     Internet connection(WinHttpConnect(session.handle, host.c_str(), parts.nPort, 0));
@@ -109,6 +116,18 @@ Response perform(const Request& input, std::stop_token stop, const Sink& sink) {
         parts.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0));
     if (!request.get()) win::failure("Create HTTP request");
     std::stop_callback cancel(stop, [&] { request.close(); });
+    if (input.anonymous) {
+        DWORD disabled = WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_AUTHENTICATION | WINHTTP_DISABLE_COOKIES;
+        check(WinHttpSetOption(request.get(), WINHTTP_OPTION_DISABLE_FEATURE, &disabled, sizeof disabled),
+              "Disable automatic HTTP features", stop);
+        DWORD compression = default_compression;
+        for (const auto& [name, value] : input.headers)
+            if (lowercase_token(name) == "accept-encoding") compression = compression_flags(value);
+        if (compression)
+            check(WinHttpSetOption(request.get(), WINHTTP_OPTION_DECOMPRESSION, &compression, sizeof compression),
+                  "Enable HTTP decompression", stop);
+        check(WinHttpSetTimeouts(request.get(), 8000, 8000, 20000, 20000), "Set HTTP timeouts", stop);
+    }
     for (const auto& [name, value] : input.headers) {
         validate_header(name, value);
         auto line = win::wide(name + ": " + value);
@@ -139,13 +158,12 @@ Response perform(const Request& input, std::stop_token stop, const Sink& sink) {
             if (count > max_body - total) throw std::runtime_error("HTTP response exceeds 64 MiB");
             total += count;
             available -= count;
-            if (response.status >= 200 && response.status < 300) sink({buffer, count});
+            if (response.status >= 200 && response.status < 300) sink(response, {buffer, count});
             else error_body.append(buffer, std::min<std::size_t>(count, max_error - error_body.size()));
         }
     }
     if (response.status < 200 || response.status >= 300)
-        throw std::runtime_error("HTTP " + std::to_string(response.status) +
-            (error_body.empty() ? "" : ": " + error_body));
+        throw StatusError(response.status, error_body, input.anonymous);
     return response;
 }
 }

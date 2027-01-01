@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from web_flow import exercise_web
 
 
 class Server(ThreadingHTTPServer):
@@ -24,6 +25,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         assert self.path == "/v1/models", self.path
+        assert "User-Agent" not in self.headers and "X-Web-Only" not in self.headers, self.headers
         self.server.calls.append(("GET", self.headers.get("Authorization")))
         body = b'{"data":[{"id":"fixture"}]}'
         self.send_response(200)
@@ -33,6 +35,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         assert self.path == "/v1/chat/completions", self.path
+        assert "User-Agent" not in self.headers and "X-Web-Only" not in self.headers, self.headers
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         self.server.calls.append(("POST", self.headers.get("Authorization"), body))
         if self.server.reject:
@@ -87,7 +90,8 @@ def main(binary):
         subprocess.run([
             "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
             "-days", "1", "-keyout", str(key), "-out", str(certificate),
-            "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost",
+            "-subj", "/CN=localhost", "-addext",
+            "subjectAltName=DNS:localhost,DNS:html.duckduckgo.com,DNS:www.bing.com,DNS:docs.example",
         ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
         server = Server(("127.0.0.1", 0), Handler)
         server.calls = []
@@ -101,11 +105,33 @@ def main(binary):
             home = root / "home"
             config = home / ".keebcode" / "config"
             config.mkdir(parents=True)
-            shutil.copyfile(Path(__file__).parent / "fixtures/config/settings.toml", config / "settings.toml")
+            settings = config / "settings.toml"
+            defaults = (Path(__file__).parent / "fixtures/config/settings.toml").read_text()
+
+            def configure(fields, section):
+                settings.write_text(defaults + f"\n[{section}]\n" + fields + "\n")
+
             (config / "models.toml").write_text(
                 f'[general]\nmodel = "hosted"\n\n[hosted]\nmodel = "fixture"\n'
                 f'endpoint = "https://localhost:{server.server_port}/v1"\n'
                 'api_key = "test-key"\ncontext = 32768\nmax_tokens = 128\n', encoding="utf-8")
+            invalid = [f"X-Test = {json.dumps(value)}" for value in
+                       ("", "   ", "a\nb", "a\rb", "a\0b", "a\tb", "a\x7fb", "é", "a" * 16385, 123, [])]
+            invalid += [f'{json.dumps(name)} = "invalid"' for name in (
+                "", "space here", "colon:", "X-Bad\nName", "A" * 257, "HOST", "content-Length",
+                "Transfer-Encoding", "authorization", "Proxy-Authorization", "Cookie")]
+            invalid += ['User-Agent = "one"\nuser-AGENT = "two"',
+                        "\n".join(f'X-{n} = "test"' for n in range(101))]
+            for section in ("web-search-headers", "web-fetch-headers"):
+                for fields in invalid:
+                    configure(fields, section)
+                    rejected = invoke(binary, home)
+                    assert rejected.returncode == 1 and f"[{section}]" in rejected.stderr, rejected
+            for interval in (-1, 0.5, "20", True, 2147483648):
+                settings.write_text(f"[tools]\nweb_search_interval_seconds = {json.dumps(interval)}\n")
+                rejected = invoke(binary, home)
+                assert rejected.returncode == 1 and "web_search_interval_seconds" in rejected.stderr, rejected
+            configure('User-Agent = "WebOnly/1.0"\n[web-fetch-headers]\nX-Web-Only = "check"', "web-search-headers")
             untrusted = invoke(binary, home)
             assert untrusted.returncode == 1 and "certificate" in untrusted.stderr.lower(), untrusted
             assert not server.calls, server.calls
@@ -130,6 +156,7 @@ def main(binary):
                 models.write_text(models.read_text().replace("https://localhost:", "https://127.0.0.1:"))
                 mismatched = invoke(binary, home)
                 assert mismatched.returncode == 1 and "certificate" in mismatched.stderr.lower(), mismatched
+                exercise_web(root / "web", context)
         finally:
             server.shutdown()
             server.server_close()

@@ -40,6 +40,7 @@ void Remote::sync(const Controller& app, const Suggestions& menu) {
     if (!app.queue().empty()) next += "/queue/" + std::to_string(app.queue().size());
     if (app.queue_edit()) next += "/editing";
     if (!app.approvals_enabled()) next += "/auto";
+    if (app.web_active()) next += "/web";
     if (auto row = app.approval_row()) next += "/approval/" + std::to_string(*row);
     if (app.reviewing()) next += "/review/" + std::to_string(app.request_number());
     for (const auto& skill : app.staged()) next += "/skill/" + skill.name;

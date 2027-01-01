@@ -128,6 +128,7 @@ void footer(Lines& frame, const Controller& app, int columns, const std::string&
         (app.compacting() ? "Compacting" : columns < 24 ? app.mode_name() : app.activity_name());
     if (app.zword_active()) mode += " + Zword";
     else if (!app.approvals_enabled()) mode += "  Shell auto";
+    if (app.web_active()) mode += " + Web";
     if (columns >= 26 + static_cast<int>(level.size())) level = "Thinking " + level;
     Bar bar(columns, mode, level);
     // Borrow the separator row on narrow screens rather than overlapping labels.

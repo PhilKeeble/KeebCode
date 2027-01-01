@@ -218,6 +218,8 @@ void Controller::command(const std::string& line) {
         auto catalog = load_catalog(settings_.tools);
         journal_.close(tokens_.current());
         approvals_enabled_ = true;
+        web_enabled_ = true;
+        web_.links.clear();
         zword_.reset();
         turn_mcp_definitions_.clear();
         initial_notices_.clear();
@@ -274,6 +276,24 @@ void Controller::command(const std::string& line) {
         check_budget();
     } else if (line == "/compact") {
         compact(false);
+    } else if (line == "/web") {
+        if (!has_web_tools(settings_.tools)) {
+            notice("No web tools configured. Add web_search or web_fetch to tools.enabled and run /reload.");
+            return;
+        }
+        web_enabled_ = !web_enabled_;
+        reset_measurements();
+        record_state(true);
+        if (!web_enabled_) {
+            notice("Web tools disabled. Previous results remain in the conversation.");
+            return;
+        }
+        std::string message = "Web tools enabled.";
+        for (const auto& name : settings_.tools.enabled) {
+            if (name == "web_search") message += " Searches go to DuckDuckGo, then to Bing if blocked.";
+            if (name == "web_fetch") message += " Fetch opens links from results.";
+        }
+        notice(std::move(message));
     } else if (line == "/zword") {
         toggle_zword();
     } else if (line == "/help") {
@@ -291,6 +311,10 @@ bool Controller::send(const std::string& line) {
         return true;
     }
     if (review_ || approval_row()) return false;
+    if (line == "/web" && (busy_ || question_)) {
+        notice("Finish or cancel the current turn before toggling web tools.", Kind::Error);
+        return false;
+    }
     if (question_) return answer_question(line);
     if (queue_edit_) return false;
     if (line == "/inspect") { inspect(); return true; }

@@ -142,6 +142,7 @@ def exercise_terminal(server, home, columns, quit_command):
         plain = re.sub(rb"\033\[[0-9;?<>]*[a-zA-Z]", b"", startup)
         assert b"  KeebCode" + b" " * (columns - 12 - len(b"Test model")) + b"Test model" in plain
         footer = plain[plain.rindex(b"  Execute"):]
+        assert b"+ Web" not in footer
         assert len(footer) == columns - 2 and footer.endswith(b"Thinking auto"), footer
         usage = b"Sent 0   Received 0   Context 0/32768 (0.0%)"
         if columns >= 80:
@@ -155,11 +156,12 @@ def exercise_terminal(server, home, columns, quit_command):
             return
         os.write(master, b"/")
         menu = wait_for(b"Esc dismiss")
-        for name in (b"help", b"context", b"compact", b"models", b"skill", b"inspect", b"reload", b"new", b"history", b"mark", b"remote", b"approve"):
+        for name in (b"help", b"context", b"compact", b"models", b"skill", b"inspect", b"reload", b"new", b"history", b"mark", b"remote", b"approve", b"web"):
             assert b"/" + name in menu, menu
         os.write(master, b"\033[A")
+        # A 24-row terminal scrolls the last commands into view on wrap.
+        menu += wait_for(b"> /quit")
         assert b"/exit" in menu and b"/compact run" not in menu and b"/accept" not in menu
-        wait_for(b"> /quit")
         os.write(master, b"co")
         matches = wait_for(b"> /context")
         assert b"/exit" not in matches
@@ -178,6 +180,7 @@ def exercise_terminal(server, home, columns, quit_command):
         os.write(master, b"\r")
         output = wait_for(b"Sent 70   Received 4   Context 71/32768 (0.2%)")
         assert b"checking" in output and b"OK" in output
+        assert "tools" not in server.requests[0]
         assert server.requests[0]["chat_template_kwargs"] == {"reasoning_effort": "off"}
         assert server.requests[0]["messages"] == [{"role": "user", "content": "first\nsecond\nthird"}]
         os.write(master, b"\033OQ")

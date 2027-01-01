@@ -49,7 +49,7 @@ function chunk(item) {
 
 function controls(s) {
   const bar = el('controls'), choices = el('choices');
-  const key = JSON.stringify([s.view,s.history,s.busy,s.mode,s.zword,s.effort,s.canAccept,s.approvalRow,
+  const key = JSON.stringify([s.view,s.history,s.busy,s.mode,s.zword,s.web,s.effort,s.canAccept,s.approvalRow,
                               s.view === 'approval' && s.ticket]);
   if (key !== controlsKey) {
     controlsKey = key;
@@ -77,6 +77,7 @@ function controls(s) {
         add(s.effort || 'Auto','effort');
         button(bar,'Model',()=>act('send',{text:'/models'}));
         button(bar,'Skill',()=>act('send',{text:'/skill'}));
+        button(bar,s.web?'Web on':'Web off',()=>act('send',{text:'/web'}),s.web);
         button(bar,s.zword?'Zword on':'Zword off',()=>act('send',{text:'/zword'}));
         button(bar,'History',()=>act('send',{text:'/history'}));
       }

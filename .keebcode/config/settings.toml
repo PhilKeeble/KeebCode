@@ -7,11 +7,27 @@ show_timing = true
 enabled = true
 flush_interval_ms = 1000
 
-# Workspace tools. Plan keeps read, search, find, list, ask_user and read_skill.
+# Plan excludes write, edit and shell. /web toggles only the web tools listed here.
 [tools]
-enabled = ["read", "read_skill", "write", "edit", "search", "find", "shell", "list", "ask_user"]
+enabled = ["read", "read_skill", "write", "edit", "search", "find", "shell", "list", "ask_user", "web_search", "web_fetch"]
 max_result_bytes = 131072
 search_context = 3
+# Minimum seconds between web_search starts. Set to 0 to skip the wait.
+web_search_interval_seconds = 20
+
+# DuckDuckGo and the Bing fallback. Headers follow file order.
+# Keep secrets out of both tables. Run /reload between turns after editing.
+[web-search-headers]
+User-Agent = "KeebCode/0.1"
+# Accept = "text/html,application/xhtml+xml,*/*;q=0.8"
+# Accept-Language = "en-GB,en;q=0.9"
+
+# Every fetched URL. With no Accept override, normal fetches prefer Markdown
+# and raw fetches use the HTTP client's default. An explicit Accept applies to both.
+[web-fetch-headers]
+User-Agent = "KeebCode/0.1"
+# Accept = "text/markdown, text/html;q=0.9, */*;q=0.1"
+# Accept-Language = "en-GB,en;q=0.9"
 
 # Automatic threshold uses the model window. Retention uses the current conversation.
 [compaction]

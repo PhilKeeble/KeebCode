@@ -2,6 +2,7 @@
 #include "data/Utf8.hpp"
 #include <fstream>
 #include <stdexcept>
+#include <utility>
 
 namespace keeb {
 namespace {
@@ -45,6 +46,12 @@ Json scalar(Text value) {
 }
 }
 
+void Table::insert(std::string key, Json value) {
+    if (!values_.emplace(key, std::move(value)).second)
+        throw std::runtime_error("Duplicate key " + Json(key).dump());
+    keys_.push_back(std::move(key));
+}
+
 Tables parse_toml(std::istream& input) {
     Tables tables;
     Table* table = nullptr;
@@ -64,7 +71,8 @@ Tables parse_toml(std::istream& input) {
             }
             auto separator = s.find('=');
             if (!table || separator == Text::npos) throw std::runtime_error("Expected table and key = value");
-            auto key = name(s.substr(0, separator));
+            auto key_text = trim(s.substr(0, separator));
+            auto key = key_text.starts_with('"') ? Json::parse(key_text).string() : name(key_text);
             auto value = trim(s.substr(separator + 1));
             Json parsed;
             if (value == "\"\"\"") {
@@ -80,8 +88,7 @@ Tables parse_toml(std::istream& input) {
                 validate_utf8(prompt);
                 parsed = std::move(prompt);
             } else parsed = scalar(value);
-            if (!table->emplace(key, std::move(parsed)).second)
-                throw std::runtime_error("Duplicate key " + key);
+            table->insert(std::move(key), std::move(parsed));
         }
         if (input.bad()) throw std::runtime_error("Read failure");
     } catch (const std::exception& error) {

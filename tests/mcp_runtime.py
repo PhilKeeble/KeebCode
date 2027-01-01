@@ -16,7 +16,7 @@ def check(home, server):
         f'[test]\nendpoint = "http://127.0.0.1:{server.server_port}/v1"\n'
         'model = "fixture"\ncontext = 1048576\nmax_tokens = 128\n')
     (config / "settings.toml").write_text(
-        '[tools]\nenabled = ["shell","list","find","search"]\n[history]\nenabled = true\n')
+        '[tools]\nenabled = ["shell","list","find","search","web_search","web_fetch"]\n[history]\nenabled = true\n')
     path_probe = Path.cwd() / "zword-path-probe.txt"
     path_probe.write_text("zword-path-marker\n")
     binary_probe = Path.cwd() / "zword-import-probe"
@@ -55,8 +55,8 @@ def check(home, server):
         wait_for(b"MCP_DONE", timeout=15)
         request = server.requests[1]
         tools = [tool["function"]["name"] for tool in request["tools"]]
-        assert len(tools) == 25 and "zword_list_store" in tools and "shell" not in tools, (len(tools), tools)
-        assert {"list", "find", "search"} <= set(tools)
+        assert len(tools) == 27 and "zword_list_store" in tools and "shell" not in tools, (len(tools), tools)
+        assert {"list", "find", "search", "web_search", "web_fetch"} <= set(tools)
         assert {"zword_discover_tools", "zword_invoke_tool", "zword_invoke_read_tool"} <= set(tools)
         assert "zword_read_native_bytes" not in tools and "zword_read_symbols" not in tools
         result = [message["content"] for message in server.requests[2]["messages"]
@@ -90,7 +90,7 @@ def check(home, server):
         os.write(master, b"after disable\r")
         wait_for(b"DISABLED_DONE")
         disabled_tools = [tool["function"]["name"] for tool in server.requests[11]["tools"]]
-        assert disabled_tools == ["shell", "list", "find", "search"], disabled_tools
+        assert disabled_tools == ["shell", "list", "find", "search", "web_search", "web_fetch"], disabled_tools
         os.write(master, b"/zword\r")
         wait_for(b"Zword MCP active: 22 tools", timeout=15)
         os.write(master, b"/quit\r")

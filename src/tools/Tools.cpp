@@ -32,7 +32,8 @@ std::string file_error(const std::system_error& error) {
 
 Result run_tool(const Call& call, const ToolSettings& settings, std::size_t limit,
                 std::stop_token stop, const Display& show, ShellProcess& process,
-                const SkillCatalog& catalog, const std::filesystem::path& skills_root) {
+                const SkillCatalog& catalog, const std::filesystem::path& skills_root,
+                web::State& web_state) {
     std::string location;
     try {
         auto args = arguments(settings, call.name, call.arguments);
@@ -47,6 +48,11 @@ Result run_tool(const Call& call, const ToolSettings& settings, std::size_t limi
         if (call.name == "write" || call.name == "edit")
             return {true, change_text(call.name == "edit", args, show)};
         if (call.name == "read_skill") return {true, read_skill_text(args, catalog, skills_root, stop)};
+        if (call.name == "web_search")
+            return {true, web::search(web_state, args, settings, limit, stop,
+                [&](const std::string& message) { show(Kind::Output, message); })};
+        if (call.name == "web_fetch")
+            return {true, web::fetch(args, web_state.links, settings.web_fetch_headers, limit, stop)};
         return {true, browse(call.name, args, limit, settings.search_context, stop)};
     } catch (const std::system_error& e) {
         return {false, "ERROR " + call.name + " " + location + file_error(e)};
