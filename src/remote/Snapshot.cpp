@@ -147,7 +147,7 @@ Json Remote::snapshot(const Json& req, const Controller& app, const Suggestions&
                 {"mode",app.mode_name()},{"zword",app.zword_active()},{"web",app.web_active()},
                 {"model",profile.name},{"effort",profile.thinking},
                 {"busy",app.busy()},{"status",status},{"usage",app.status(200)},
-                {"message",b ? b->error : app.shell_status(160)}};
+                {"message",b ? b->error : app.activity_status(160)}};
     if (app.reviewing()) result["canAccept"] = app.summary_ready();
     // Enable phone decisions only once the full action has reached the page.
     if (approval && (std::size_t(cur.row) > *approval ||

@@ -4,24 +4,115 @@
 #include <algorithm>
 #include <stdexcept>
 #include <string_view>
+#include <unordered_set>
 
 namespace keeb {
 namespace {
 namespace fs = std::filesystem;
 using Error = std::runtime_error;
 
-std::vector<fs::path> files_under(const fs::path& root, std::stop_token stop) {
-    const auto status = fs::symlink_status(root);
-    if (fs::is_regular_file(status)) return {root};
-    if (!fs::is_directory(status)) throw Error("Missing path. Use find from the workspace root.");
+bool searchable(const fs::path& path) {
+    static const std::unordered_set<std::string_view> extensions{
+        // Sources, headers, shaders and project files.
+        "c", "cc", "cpp", "cxx", "h", "hh", "hpp", "hxx", "inl", "inc", "ipp", "tpp", "ixx", "cppm",
+        "m", "mm", "swift", "cu", "cuh", "asm", "s", "rs", "go", "zig", "java", "kt", "kts", "scala",
+        "cs", "fs", "fsx", "vb", "dart", "ex", "exs", "erl", "hrl", "hs", "ml", "mli", "clj", "cljs",
+        "js", "mjs", "cjs", "jsx", "ts", "mts", "cts", "tsx", "vue", "svelte", "html", "htm", "css",
+        "scss", "sass", "less", "php", "sql", "proto", "graphql", "glsl", "hlsl", "hlsli", "metal",
+        "vert", "frag", "wgsl", "sln", "csproj", "fsproj", "vcxproj", "props", "targets", "rc",
+        "cmake", "mk", "gradle", "bazel", "bzl", "dockerfile", "patch", "diff",
+        // Scripts, configuration, documentation and logs.
+        "py", "pyi", "pyw", "rb", "pl", "pm", "lua", "r", "jl", "sh", "bash", "zsh", "fish", "ksh",
+        "bat", "cmd", "ps1", "psm1", "psd1", "toml", "yaml", "yml", "ini", "conf", "cfg", "config",
+        "properties", "jsonc", "md", "mdx", "markdown", "rst", "adoc", "txt", "tex", "org", "log"
+    };
+    // JSON and XML also store arbitrary data. Recognize project manifests
+    // and configuration names without accepting every file of either kind.
+    static const std::unordered_set<std::string_view> names{
+        "makefile", "gnumakefile", "dockerfile", "containerfile", "jenkinsfile", "rakefile", "gemfile",
+        "meson.build", "build", "workspace", "go.mod",
+        "readme", "license", "copying", "changelog", "authors", "contributing", "notice", "install",
+        ".gitignore", ".gitattributes", ".gitmodules", ".dockerignore", ".editorconfig", ".clang-format",
+        ".clang-tidy", ".bashrc", ".zshrc", ".profile", "package.json", "tsconfig.json", "jsconfig.json",
+        "settings.json", "config.json", "launch.json", "tasks.json", "extensions.json", "c_cpp_properties.json",
+        "cmakepresets.json", "cmakeuserpresets.json", "appsettings.json", "global.json", "manifest.json",
+        "composer.json", "deno.json", "angular.json", "pom.xml", "build.xml", "androidmanifest.xml"
+    };
+    const auto utf8 = path.filename().u8string();
+    std::string name(utf8.begin(), utf8.end());
+    for (auto& c : name) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+    // CMake source templates such as Page.hpp.in keep their source type.
+    if (name.ends_with(".in")) name.resize(name.size() - 3);
+    if (names.contains(name) || name.ends_with(".config.json") || name.ends_with(".settings.json"))
+        return true;
+    const auto dot = name.rfind('.');
+    if (dot == name.npos || dot + 1 == name.size()) return false;
+    const std::string_view base(name.data(), dot);
+    const auto suffix = std::string_view(name).substr(dot + 1);
+    if (base.ends_with(".log") && suffix.find_first_not_of("0123456789") == suffix.npos) return true;
+    return extensions.contains(suffix);
+}
+
+struct Candidates {
     std::vector<fs::path> paths;
-    for (const auto& item : fs::recursive_directory_iterator(root)) {
+    std::size_t excluded = 0;
+};
+
+Candidates files_under(const fs::path& root, bool search, std::stop_token stop,
+                       const SearchObserver& progress) {
+    Candidates files;
+    auto add = [&](const fs::path& path) {
+        if (search && !searchable(path)) ++files.excluded;
+        else files.paths.push_back(path.lexically_normal());
+        if (files.paths.size() > 250000) throw Error("Too many files. Choose a narrower directory.");
+        if (search && progress) progress({files.paths.size() + files.excluded});
+    };
+    const auto status = fs::symlink_status(root);
+    if (fs::is_regular_file(status)) add(root);
+    else {
+        if (!fs::is_directory(status)) throw Error("Missing path. Use find from the workspace root.");
+        for (const auto& item : fs::recursive_directory_iterator(root)) {
+            if (stop.stop_requested()) throw Error("Cancelled");
+            if (!item.is_symlink() && item.is_regular_file()) add(item.path());
+        }
         if (stop.stop_requested()) throw Error("Cancelled");
-        if (fs::is_regular_file(item.symlink_status())) paths.push_back(item.path().lexically_normal());
-        if (paths.size() > 250000) throw Error("Too many files. Choose a narrower directory.");
+        std::ranges::sort(files.paths);
     }
-    std::ranges::sort(paths);
-    return paths;
+    return files;
+}
+
+bool text_chunk(std::string_view data, std::size_t& checked, bool complete) {
+    while (checked < data.size()) {
+        const auto c = static_cast<unsigned char>(data[checked]);
+        if (!c) return false;
+        if (c < 128) { ++checked; continue; }
+        // A UTF-8 sequence can straddle the probe or a later read boundary.
+        if (!complete && data.size() - checked < 4) break;
+        try { next_codepoint(data, checked); }
+        catch (const std::exception&) { return false; }
+    }
+    return true;
+}
+
+std::optional<std::string> search_text(const fs::path& path, std::stop_token stop, std::uint64_t& bytes) {
+    if (stop.stop_requested()) throw Error("Cancelled");
+    const auto file = version(path);
+    if (!file || file->size > 16 * 1024 * 1024) return {};
+    const auto size = static_cast<std::size_t>(file->size);
+    // Keep small sources to one open. Probe large files before allocating or
+    // reading the rest. Reject the entire file even for a late binary marker.
+    auto data = read_bytes(path, *file, 0, size > 64 * 1024 ? 8192 : size);
+    bytes += data.size();
+    std::size_t checked = 0;
+    while (text_chunk(data, checked, data.size() == size)) {
+        if (data.size() == size) return data;
+        if (stop.stop_requested()) throw Error("Cancelled");
+        data.reserve(size);
+        const auto count = std::min<std::size_t>(size - data.size(), 1024 * 1024);
+        data += read_bytes(path, *file, data.size(), count);
+        bytes += count;
+    }
+    return {};
 }
 
 std::string list_directory(const fs::path& root, std::size_t offset, std::size_t limit,
@@ -99,14 +190,15 @@ std::string snippet(const std::string& text, std::size_t pos, std::size_t last, 
 }
 
 std::string browse(const std::string& name, const Json& args, std::size_t limit,
-                   int context, std::stop_token stop) {
+                   int context, std::stop_token stop, const SearchObserver& progress) {
     const auto root = tool_path(args.contains("path") ? args.at("path").string() : ".");
     const std::size_t offset = args.contains("offset") ? args.at("offset").integer() : 0;
     if (name == "list") return list_directory(root, offset, limit, stop);
     const bool find = name == "find";
     const auto& query = args.at(find ? "pattern" : "query").string();
     if (query.empty() || query.find('\n') != query.npos) throw Error("Use a nonempty single-line query or pattern.");
-    std::size_t hits = 0, skipped = 0;
+    auto [paths, skipped] = files_under(root, !find, stop, progress);
+    std::size_t hits = 0;
     std::string result;
     auto add = [&](const std::string& item) {
         if (hits < offset) { ++hits; return true; }
@@ -121,20 +213,24 @@ std::string browse(const std::string& name, const Json& args, std::size_t limit,
     auto page = [&] {
         return "PARTIAL next_offset=" + std::to_string(hits) + " skipped_files=" + std::to_string(skipped) + "\n" + result;
     };
-    for (const auto& path : files_under(root, stop)) {
+    SearchProgress scan{0, paths.size()};
+    for (const auto& path : paths) {
         if (stop.stop_requested()) throw Error("Cancelled");
-        const auto absolute = fs::absolute(path).lexically_normal().string();
         if (find) {
-            if (matches(query, path.filename().string()) && !add(absolute + "\n")) return page();
+            if (matches(query, path.filename().string()) &&
+                !add(fs::absolute(path).lexically_normal().string() + "\n")) return page();
             continue;
         }
-        const auto file = version(path);
-        if (!file || file->size > 16 * 1024 * 1024) { ++skipped; continue; }
-        const auto data = read_bytes(path, *file, 0, file->size);
-        if (data.find('\0') != data.npos) { ++skipped; continue; }
+        if (progress) progress(scan);
+        auto text = search_text(path, stop, scan.bytes);
+        ++scan.files;
+        if (stop.stop_requested()) throw Error("Cancelled");
+        if (!text) { ++skipped; continue; }
+        const auto& data = *text;
         if (data.find(query) == data.npos) continue;
-        try { validate_utf8(data); } catch (const std::exception&) { ++skipped; continue; }
+        const auto absolute = fs::absolute(path).lexically_normal().string();
         for (std::size_t line = 1, pos = 0; pos < data.size(); ++line) {
+            if (stop.stop_requested()) throw Error("Cancelled");
             auto end = std::min(data.find('\n', pos), data.size());
             const auto match = std::string_view(data).substr(pos, end-pos).find(query);
             if (match != data.npos) {
@@ -144,8 +240,9 @@ std::string browse(const std::string& name, const Json& args, std::size_t limit,
             pos = end + 1;
         }
     }
+    if (!find && progress) progress(scan);
     const auto report = "matches=" + std::to_string(hits) + " skipped_files=" + std::to_string(skipped);
-    if (skipped) return "PARTIAL " + report + " (binary, invalid UTF-8 or >16 MiB, use read for text)\n" + result;
+    if (skipped) return "PARTIAL " + report + " (excluded type, binary, invalid UTF-8 or >16 MiB, use read for text)\n" + result;
     return "OK " + report + "\n" + result;
 }
 }

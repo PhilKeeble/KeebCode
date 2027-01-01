@@ -286,7 +286,7 @@ On the phone, review the highlighted command and tap **Approve once** or **Deny*
 | read_skill | Read a listed skill by exact `name` in Plan or Execute. Returns the whole UTF-8 file in one result. |
 | write | Create a file and missing parent directories, or overwrite an existing text file. |
 | edit | Replace one unique exact string in the current file. An empty replacement deletes that text. |
-| search | Literal single-line text with absolute file paths, line numbers and nearby lines. Reports skipped binary files and files over 16 MiB. |
+| search | Find literal single-line text in source, scripts, configuration, documentation and logs. Returns absolute paths, line numbers and nearby lines. |
 | web_search | With Web enabled, search DuckDuckGo for `query`, falling back to Bing if blocked. Return up to 10 distinct results in order with an `OK results=N` header and one JSON object per line containing the title, URL and description. |
 | web_fetch | With Web enabled, GET a `url` returned by web_search in this session. Default to readable text. Set `raw` to true for source. For PARTIAL, keep the same mode and pass `next_byte_offset` as `byte_offset`. |
 | find | Match file basenames with * and ?. Returns absolute file paths. Both find and search support a starting path and a match offset for paging. |
@@ -295,6 +295,10 @@ On the phone, review the highlighted command and tap **Approve once** or **Deny*
 | ask_user | Ask one clarifying question and wait for your response. The question appears in rose at the top of a taller input area; type below it and press Enter. Esc cancels the turn. Your answer becomes that call's tool result. |
 
 Relative paths start in `/projects/<normalized-folder-name>`. Absolute paths can target container directories such as `/tmp`, `/var/tmp`, `/opt` and `/root`. Changes outside the two mounts disappear when the container is removed. Docker and filesystem permissions govern shell and direct file writes. The TUI writes session records, but tools can change those files and make a session impossible to resume. Direct file tools still require regular text targets and reject symlink paths.
+
+`search` checks [file names and extensions](src/tools/Browse.cpp) case-insensitively before opening files. It includes plain text, numbered logs such as `server.log.1`, common build files such as `Makefile` and named configurations such as `package.json` and `settings.json`. It skips unrecognized types, including media, binaries, archives, CSVs and general JSON and XML data, even when given a single file. Use `find` or `list` to locate any file type and `read` to inspect other UTF-8 text.
+
+The terminal and phone show elapsed time and the file count during discovery, then progress through eligible files and the amount read when space permits. Esc cancels the turn. Progress stays out of requests and history. The result counts excluded types, binary content, invalid UTF-8 and files over 16 MiB in `skipped_files`. Use `next_offset` to continue when present.
 
 Write and edit work without an earlier read, including consecutive changes in one batch. File tools refuse symlinks, parent traversal and ambiguous replacements. They stage contents beside the destination, publish new files with a hard link and replace existing files with rename after checking for changes during the operation. Existing files over 32 MiB cannot be edited or replaced by the file tools.
 

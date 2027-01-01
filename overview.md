@@ -118,6 +118,8 @@ The approved ask_user definition takes one required string question and pauses f
 
 List, find and search return absolute item paths in every mode, with or without Zword, so a discovered file can be passed directly to Zword. Keep their existing status and pagination fields and enforce result byte limits after adding path prefixes.
 
+Limit `search` to recognized source files, scripts, configuration, documentation and logs. Filter names and extensions case-insensitively before opening a file, including for direct paths. Count excluded types in `skipped_files`. Check eligible files for binary content, invalid UTF-8 and the 16 MiB limit. Show progress during discovery and scanning on the terminal and phone only. Keep `find`, `list` and `read` independent of the search filter.
+
 Write creates or replaces a text file. Edit replaces a unique exact match. Neither needs a prior read. Show the diff after either tool changes a file. Run shell and local ! commands in Bash with pipefail. Display commands before execution, stream output and show the exit status. Skip workspace scans and shell diffs. Use only trusted workspaces. Never send local ! commands or their output to inference, compaction or retrieval.
 
 Start child shells with NO_COLOR=1 and TERM=dumb. Remove remaining ANSI colour and CSI formatting from the combined output before display, history and model result sizing. On native Windows, render PowerShell's information, warning and error records as ordinary text before capture; preserve XML that a command deliberately prints. Keep the TUI's own colours and past session records unchanged.

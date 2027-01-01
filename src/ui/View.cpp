@@ -321,7 +321,7 @@ void View::draw(const Controller& app, const Editor& editor, const Suggestions& 
         auto right = listing ? "Project sessions   UTC" : browser->view->state.at("model").string();
         title = Bar(size.width, remote ? "History  REMOTE" : "History", right).render(lavender);
     }
-    auto activity = app.shell_status(size.width - 4);
+    auto activity = app.activity_status(size.width - 4);
     if (approval) {
         activity = "Shell command";
         if (last_page_ > top) activity += "  " + std::to_string(last_page_ - top) + " lines below";

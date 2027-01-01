@@ -2,6 +2,15 @@
 
 Read [overview.md](overview.md) for the design and [AGENTS.md](AGENTS.md) before changes. Maintain this file as a handoff. Separate written code from verified behavior.
 
+## Slow workspace text search
+
+- [x] Checked a running Docker session without interrupting it. The local `search` call had no path restriction. The process read another 280 MB in three seconds and later passed 10 GB. Open files included WAVs and compiled objects. Search was reading each eligible file in full before checking for NUL bytes.
+- [x] The user approved a source, script, config, docs and log filter for directory and direct file searches, plus the revised description and skipped-file message. Estimated increase of 7–8 tokens per enabled request and about 4 per existing partial result with skips. The affected turn recorded cancellation after 210 seconds.
+- [x] Filter before opening files, including direct paths. Accept common source, script, config, documentation and log names case-insensitively. Recognize named JSON and XML configurations and skip general datasets. Check eligible files for NUL and invalid UTF-8 across read boundaries. Keep file counts, bytes and elapsed time on the terminal and phone only.
+- [x] Both Linux builds through `docker compose --progress plain build keebcode` passed all four offline CTests and the packaged runtime and MCP checks. Fixtures covered exact requests and results, direct paths, symlinks, unchanged find and list coverage, discovery and scan cancellation, pagination, a Unicode match split across the probe, late NUL, invalid UTF-8, oversized files and zero content bytes from excluded types.
+- [x] In a network-disabled packaged Linux fixture with 128 sparse 8 MiB WAVs and one text match, the process read 1,073,754,353 bytes before and 12,529 after, including loopback traffic. Elapsed time fell from 483 ms to 49 ms. Both runs found the text and counted 128 skips. This measures synthetic local files. Windows bind-mount latency remains unmeasured.
+- [x] A second packaged fixture with 2,048 eligible log paths showed progress in the terminal and loopback phone response. Esc cancelled in 16 ms after 141 files. The log recorded one cancellation with no progress messages, and there was no continuation request. No live inference, native Windows run, physical phone test or repeat scan of the user's workspace.
+
 ## Protect user messages and answered questions
 
 - [x] Remove the manual pin command, help entry and live journal writer. Keep every submitted user message, delivered queue entry and recorded steering message verbatim, including identical submissions. Keep each answered `ask_user` call with its matching result, original text, reasoning and ID. Leave the configured compaction prompt unchanged.

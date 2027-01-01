@@ -10,7 +10,7 @@ std::string duration(int seconds) {
 }
 }
 
-std::string Controller::shell_status(int width) const {
+std::string Controller::activity_status(int width) const {
     std::string line;
     if (approval_row()) return {};
     if (execution_ && execution_->call.name == "shell") {
@@ -18,6 +18,15 @@ std::string Controller::shell_status(int width) const {
         if (auto timeout = execution_->display.timeout; timeout && *timeout > 0)
             line += " / " + duration(*timeout);
         if (int(line.size()) + 10 <= width) line = "Shell  " + line;
+    } else if (execution_ && execution_->call.name == "search") {
+        const auto& scan = execution_->search;
+        line = "Search  " + duration(elapsed_ms(tool_started_) / 1000) + "  ";
+        if (!scan.total) line += "Counting files  " + std::to_string(scan.files);
+        else {
+            line += std::to_string(scan.files) + "/" + std::to_string(scan.total) + " files";
+            const auto bytes = "  " + std::to_string(scan.bytes / (1024 * 1024)) + " MiB read";
+            if (int(line.size() + bytes.size()) <= width) line += bytes;
+        }
     }
     if (!jobs_.empty()) {
         auto count = std::to_string(jobs_.size());
@@ -47,7 +56,7 @@ void Controller::job_notice(const Job& job, std::string text, Kind kind) {
 
 bool Controller::update_jobs() {
     int seconds = -1;
-    if (execution_ && execution_->call.name == "shell" && !approval_row())
+    if (execution_ && (execution_->call.name == "shell" || execution_->call.name == "search") && !approval_row())
         seconds = elapsed_ms(tool_started_) / 1000;
     else if (!jobs_.empty()) seconds = elapsed_ms(jobs_.front().started) / 1000;
     bool dirty = std::exchange(displayed_seconds_, seconds) != seconds;

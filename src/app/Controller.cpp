@@ -97,7 +97,9 @@ bool Controller::drain() {
             continue;
         }
         if (execution_) {
-            if (!u.final) {
+            if (u.search) {
+                execution_->search = *u.search;
+            } else if (!u.final) {
                 if (execution_->limit) {
                     if (u.kind == Kind::Output) journal_.stream(u.kind, u.text);
                     else journal_.event("diff", {{"text", u.text}});

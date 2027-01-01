@@ -82,7 +82,7 @@ def exercise_tools(server, config, terminal):
                 "name": name, "description": description, "parameters": {
                     "type": "object", "properties": properties, "required": required}}}
         assert first["tools"][3]["function"]["description"] == (
-            "Find literal text with line numbers and surrounding lines. Return absolute file paths. Optional file or directory.")
+            "Find literal text in source, scripts, configs, docs and logs. Return absolute paths, line numbers and nearby lines. Optional file or directory.")
         assert first["tools"][4]["function"]["description"] == (
             "Find files by basename glob (* and ?) under an optional directory. Return absolute file paths.")
         assert "tool_choice" not in first
@@ -145,6 +145,61 @@ def exercise_tools(server, config, terminal):
     exercise_activity(server, config, terminal)
     exercise_shell(server, config, terminal)
     exercise_background(server, config, terminal)
+    exercise_search(server, config, work, terminal)
+
+
+def exercise_search(server, config, work, terminal):
+    from tempfile import TemporaryDirectory
+    from pathlib import Path
+    (config / "config" / "settings.toml").write_text(
+        '[tools]\nenabled = ["search","find","list"]\nsearch_context = 0\n')
+    server.requests.clear()
+    with TemporaryDirectory(dir=work) as folder:
+        root = Path(folder)
+        included = sorted(["code.CPP", "build.ps1", "Makefile", "Dockerfile", ".gitignore",
+                           "settings.json", "package.json", "test.toml", "guide.md", "info.txt",
+                           "trace.LOG", "trace.log.1", "source.rs", "hello.py", "file.tsx"])
+        excluded = ["audio.WAV", "image.png", "build.obj", "app.exe", "app.dll", "lib.a", "data.csv",
+                    "model.bin", "data.json", "stats.jsonl", "data.xml", "cache.db", "archive.zip",
+                    "unknown", "file.cpp.gz", "trace.log.bak"]
+        for name in included + excluded:
+            (root / name).write_text("needle\n")
+        # A readable payload in a data file must never be searched.
+        (root / "audio.WAV").write_bytes(b"needle\n" + b"a" * (4 * 1024 * 1024))
+        (root / "late.log").write_bytes(b"needle\n" + b"x" * 65536 + b"\0")
+        (root / "broken.cpp").write_bytes(b"needle\n\xff")
+        with (root / "too-big.log").open("wb") as f:
+            f.truncate(16 * 1024 * 1024 + 1)
+        (root / "alias.txt").symlink_to("audio.WAV")
+        query = {"query": "needle", "path": root.name}
+        direct = {"query": "needle", "path": str(root / "audio.WAV")}
+        batch = [("search", query), ("search", direct), ("find", {"pattern": "*.WAV", "path": root.name}),
+                 ("list", {"path": root.name})]
+        server.script = [(batch, 100, 10, 3, "stop"), ("SEARCH_FINISHED", 400, 10, 3, "stop")]
+        with terminal(str(config.parent), 140) as (master, child, wait_for, _):
+            os.write(master, b"search project\r")
+            output = wait_for(b"SEARCH_FINISHED")
+            assert b"Search  0:00" in output and b"Counting files" in output
+            assert len(server.requests) == 2
+            request = server.requests[1]
+            assert request["tools"] == server.requests[0]["tools"]
+            summary = " (excluded type, binary, invalid UTF-8 or >16 MiB, use read for text)\n"
+            result = f"PARTIAL matches={len(included)} skipped_files={len(excluded)+3}" + summary
+            result += "".join(f"{root/name}:1\n> 1 needle\n" for name in included)
+            entries = sorted(p.name for p in root.iterdir())
+            results = [result, "PARTIAL matches=0 skipped_files=1" + summary,
+                       f"OK matches=1 skipped_files=0\n{root}/audio.WAV\n",
+                       f"OK entries={len(entries)}" + "".join(f"\n{root/name}" for name in entries)]
+            expected = [{"role": "user", "content": "search project"},
+                        {"role": "assistant", "content": "", "reasoning_content": "checking", "tool_calls": [
+                            {"id": f"call_{i}", "type": "function",
+                             "function": {"name": name, "arguments": json.dumps(args)}}
+                            for i, (name, args) in enumerate(batch)]}]
+            expected += [{"role": "tool", "tool_call_id": f"call_{i}", "content": text}
+                         for i, text in enumerate(results)]
+            assert request["messages"] == expected, request["messages"]
+            os.write(master, b"/quit\r")
+            assert child.wait(timeout=3) == 0
 
 
 def exercise_background(server, config, terminal):

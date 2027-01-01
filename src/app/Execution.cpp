@@ -1,6 +1,7 @@
 #include "app/Controller.hpp"
 #include "data/Utf8.hpp"
 #include <algorithm>
+#include <chrono>
 #include <stdexcept>
 
 namespace keeb {
@@ -162,6 +163,15 @@ void Controller::run_queued() {
     execution_->queued = false;
     worker_ = std::jthread([this](std::stop_token stop) {
         auto show = [this](Kind kind, const std::string& text) { post({kind, text}); };
+        auto progress = [this, next = Steady::now(), scanning = false](SearchProgress scan) mutable {
+            const auto now = Steady::now();
+            if (now < next && scanning == (scan.total != 0)) return;
+            scanning = scan.total != 0;
+            next = now + std::chrono::milliseconds(250);
+            Update update{Kind::Info, {}};
+            update.search = scan;
+            post(std::move(update));
+        };
         Result result;
         try {
             auto& current = *execution_;
@@ -171,7 +181,7 @@ void Controller::run_queued() {
                 result = {!reply.error, std::move(reply.text)};
             } else result = current.limit
                 ? run_tool(current.call, turn_tools_, current.limit, stop, show, current.process,
-                           catalog_, directory_ / "skills", web_)
+                           catalog_, directory_ / "skills", web_, progress)
                 : keeb::command(current.call.arguments, std::nullopt, 0, stop, show, current.process);
             validate_utf8(result.text);
             if (current.limit && result.text.size() > current.limit)

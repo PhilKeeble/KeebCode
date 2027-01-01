@@ -45,6 +45,52 @@ void must_fail(F action) {
     throw std::runtime_error("Expected failure");
 }
 
+void workspace_search() {
+    namespace fs = std::filesystem;
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto root = fs::temp_directory_path() / ("keebcode-search-" + std::to_string(stamp));
+    check(fs::create_directory(root), "Create search fixture");
+    struct Cleanup {
+        fs::path path;
+        ~Cleanup() { std::error_code ec; fs::remove_all(path, ec); }
+    } cleanup{root};
+    auto write = [&](const char* name, const std::string& bytes) {
+        std::ofstream file(root / name, std::ios::binary);
+        file << bytes;
+        check(file.good(), "Write search fixture");
+    };
+    // Split a Unicode match across the 8 KiB probe and keep both lines short.
+    const std::string query = "\xe2\x98\x83";
+    const auto content = std::string(8190, 'x') + "\n" + query + "\n" + query + "\n" + std::string(80000, 'y');
+    write("a.hpp.in", content);
+    write("b.wav", content);
+    write("c.log", std::string(100000, '\0'));
+    write("d.cpp", std::string(100000, '\xff'));
+    Json args{{"query", query}, {"path", root.string()}};
+    SearchProgress scan;
+    auto progress = [&](SearchProgress update) { scan = update; };
+    auto item = [&](const std::string& line) {
+        return (root / "a.hpp.in").string() + ":" + line + "\n> " + line + " " + query + "\n";
+    };
+    const auto first = browse("search", args, 128 + item("2").size(), 0, {}, progress);
+    check(first == "PARTIAL next_offset=1 skipped_files=1\n" + item("2"),
+          "Search pages by matches and counts excluded files before reading");
+    args["offset"] = 1;
+    const auto last = browse("search", args, 4096, 0, {}, progress);
+    check(last == "PARTIAL matches=2 skipped_files=3 (excluded type, binary, invalid UTF-8 or >16 MiB, use read for text)\n" +
+                  item("3"), "Search continuation omits earlier matches");
+    check(scan.files == 3 && scan.total == 3 && scan.bytes == content.size() + 2 * 8192,
+          "Read only the probes of disguised binaries and no bytes of excluded types");
+    for (bool during_scan : {false, true}) {
+        std::stop_source cancel;
+        auto interrupt = [&](SearchProgress update) {
+            if ((update.total != 0) == during_scan) cancel.request_stop();
+        };
+        must_fail([&] { browse("search", args, 4096, 0, cancel.get_token(), interrupt); });
+        check(cancel.stop_requested(), "Search cancellation during discovery and scanning");
+    }
+}
+
 void web_tools() {
     ToolSettings configured;
     configured.enabled = {"web_search", "web_fetch"};
@@ -1380,6 +1426,7 @@ int main(int argc, char** argv) try {
     std::setlocale(LC_CTYPE, "");
     check(argc == 2, "Pass configuration fixture directory");
     parsing();
+    workspace_search();
     web_tools();
     readable_html();
     duckduckgo_results();

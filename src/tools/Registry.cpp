@@ -25,7 +25,7 @@ constexpr ToolSpec specs[]{
     {"read", "Read text. start is a 1-based line, lines is a count. For PARTIAL pass next_byte_offset as byte_offset.", read_args, true},
     {"write", "Create or overwrite a whole text file.", write_args},
     {"edit", "Replace one unique exact old string. Empty new deletes it. Include nearby text to disambiguate.", edit_args},
-    {"search", "Find literal text with line numbers and surrounding lines. Return absolute file paths. Optional file or directory.", search_args, true},
+    {"search", "Find literal text in source, scripts, configs, docs and logs. Return absolute paths, line numbers and nearby lines. Optional file or directory.", search_args, true},
     {"find", "Find files by basename glob (* and ?) under an optional directory. Return absolute file paths.", find_args, true},
     {"list", "List immediate workspace entries as absolute paths. Directories end in /. Default path is the workspace root.", list_args, true},
     {"shell", shell_description, shell_args},

@@ -59,7 +59,7 @@ public:
     bool zword_active() const { return bool(zword_); }
     bool web_active() const { return web_enabled_ && has_web_tools(settings_.tools); }
     bool executing() const { return execution_.has_value(); }
-    std::string shell_status(int width) const;
+    std::string activity_status(int width) const;
     std::span<const std::string> queue() const {
         return browser_ && browser_->view ? browser_->view->queued.items() : queued_messages_.items();
     }
@@ -98,6 +98,7 @@ private:
         int first = -1, answer = -1, duration = 0;
         std::optional<ToolFragment> fragment{};
         std::unique_ptr<mcp::Client> connected_mcp{};
+        std::optional<SearchProgress> search{};
     };
     SkillCatalog load_catalog(const ToolSettings& tools) const;
     void select_turn_tools();
@@ -149,6 +150,7 @@ private:
         ShellProcess process{};
         bool queued = true;
         std::optional<std::size_t> approval_row{};
+        SearchProgress search{};
     };
     struct Job {
         ShellProcess process;
